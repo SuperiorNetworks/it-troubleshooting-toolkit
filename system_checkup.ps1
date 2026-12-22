@@ -4,7 +4,7 @@ System Checkup Report - read-only health and security report for one Windows mac
 
 .DESCRIPTION
 Name: system_checkup.ps1
-Version: 3.22.0
+Version: 3.22.1
 Purpose: Health and security report for a PC or server checkup: updates, apps, event
          log errors and common cyber risks. Changes no settings.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -34,6 +34,8 @@ Change Log:
 2026-12-22 v3.22.0 - Performance section: RAM in use, CPU, disk activity, page file, top programs;
                     drive lines show label and percent free; BitLocker on every drive with
                     recovery key check; update schedule; malware scan dates; temp file sizes (Dwain Henderson Jr)
+2026-12-22 v3.22.1 - User temp folders are now counted (they showed 0 MB); a command missing on
+                    a server (BitLocker) no longer stops the report or the menu (Dwain Henderson Jr)
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -42,6 +44,21 @@ $flags = New-Object System.Collections.Generic.List[string]
 function Add-Line($t)    { $body.Add([string]$t) }
 function Add-Flag($t)    { $flags.Add("  ! $t") }
 function Add-Section($t) { $body.Add(''); $body.Add("--- $t ---"); Write-Host "Checking $t ..." }
+
+# A check that fails outright is noted in the report and the rest still runs.
+trap { $body.Add("  (check failed: $($_.Exception.Message))"); continue }
+
+# Commands that are missing on some Windows versions (BitLocker is an optional feature on
+# servers) are replaced with empty stand-ins, so the check reports "not installed".
+$missing = New-Object System.Collections.Generic.List[string]
+foreach ($c in 'Get-BitLockerVolume', 'Get-Tpm', 'Get-MpComputerStatus', 'Get-MpThreat', 'Get-MpThreatDetection',
+               'Get-PhysicalDisk', 'Get-SmbShare', 'Get-SmbShareAccess', 'Get-SmbServerConfiguration',
+               'Get-NetFirewallProfile', 'Get-Counter', 'Get-WinEvent', 'Get-HotFix', 'Get-CimInstance') {
+    if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
+        $missing.Add($c)
+        Set-Item -Path "function:$c" -Value { }
+    }
+}
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
 if (-not $admin) { Add-Flag 'NOT run as administrator: security results are incomplete' }
@@ -196,7 +213,10 @@ if ($bl.Count) {
         if ("$($v.ProtectionStatus)" -ne 'On') { Add-Flag "Drive $($v.MountPoint) is not encrypted (BitLocker off)" }
         elseif (-not ($v.KeyProtector | Where-Object { "$($_.KeyProtectorType)" -eq 'RecoveryPassword' })) { Add-Flag "Drive $($v.MountPoint) is encrypted with no recovery key: save one before anything else" }
     }
-} else { Add-Line 'Encryption (BitLocker): not installed or could not be read on this machine' }
+} elseif ($missing -contains 'Get-BitLockerVolume') {
+    Add-Line 'Encryption (BitLocker): the BitLocker feature is not installed, so no drive is encrypted'
+    Add-Flag 'Drives are not encrypted (BitLocker feature not installed)'
+} else { Add-Line 'Encryption (BitLocker): could not be read on this machine' }
 $tpm = Get-Tpm
 if ($tpm) { Add-Line "TPM chip: present=$($tpm.TpmPresent) ready=$($tpm.TpmReady)" }
 $fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddDays(-30)} -MaxEvents 5000).Count
@@ -232,13 +252,18 @@ function Get-FolderMB($path) {
 }
 $tempTotal = 0
 $tempSpots = @(
-    @('User temp folders (all users)', "$env:SystemDrive\Users\*\AppData\Local\Temp"),
     @('Windows temp', "$env:windir\Temp"),
     @('Windows Update download cache', "$env:windir\SoftwareDistribution\Download"),
     @('Recycle bin', ($env:SystemDrive + '\$Recycle.Bin')),
     @('Crash dumps', "$env:windir\Minidump"),
     @('Delivery Optimization cache', "$env:windir\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache")
 )
+$userTemp = 0
+Get-ChildItem "$env:SystemDrive\Users" -Directory -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object {
+    $userTemp += Get-FolderMB (Join-Path $_.FullName 'AppData\Local\Temp')
+}
+$tempTotal += $userTemp
+Add-Line "  $userTemp MB  User temp folders (all users)"
 foreach ($t in $tempSpots) {
     $mb = Get-FolderMB $t[1]
     $tempTotal += $mb
@@ -247,6 +272,8 @@ foreach ($t in $tempSpots) {
 if (Test-Path "$env:windir\MEMORY.DMP") { $mb = [math]::Round((Get-Item "$env:windir\MEMORY.DMP" -Force).Length/1MB); $tempTotal += $mb; Add-Line "  $mb MB  Memory dump file" }
 Add-Line "Total: $([math]::Round($tempTotal/1024, 1)) GB could be cleaned up"
 if ($tempTotal -ge 10240) { Add-Flag "$([math]::Round($tempTotal/1024)) GB of temporary files" }
+
+if ($missing.Count) { Add-Section 'Not checked'; Add-Line "Not available on this Windows version: $($missing -join ', ')" }
 
 Add-Section 'Backup and business services'
 Get-Service | Where-Object { $_.DisplayName -match 'ShadowProtect|StorageCraft|ImageManager|Raven|Payroll|QuickBooks' } |
