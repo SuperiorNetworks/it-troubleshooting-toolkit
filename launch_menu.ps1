@@ -117,7 +117,7 @@ Change Log:
 2026-11-04 v3.20.1 - Claude Temporary Access ready for repeat use: reusable key handled safely, survives a reboot, cleans up its profile folder.
 2026-12-22 v3.21.0 - Added System Checkup Report as menu option 9 (read-only health and security report).
 2026-12-22 v3.22.0 - Main menu renumbered in order (HP printer 5, System Checkup 6, MAS 9 and 9B); System Checkup adds performance numbers.
-2026-12-22 v3.22.1 - System Checkup: user temp folders are now counted (they showed 0 MB).
+2026-12-22 v3.22.1 - System Checkup: no longer stops on servers without BitLocker; user temp folders are now counted.
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -727,7 +727,12 @@ function Run-SystemCheckup {
         Write-AuditLog -action "System Checkup" -level "ERROR" -errorMessage "Script not found: $scriptPath"
     } else {
         Write-AuditLog -action "System Checkup" -details "Launched system_checkup.ps1"
-        & $scriptPath
+        try {
+            & $scriptPath
+        } catch {
+            Write-Host "`nThe checkup stopped early: $($_.Exception.Message)" -ForegroundColor Red
+            Write-AuditLog -action "System Checkup" -level "ERROR" -errorMessage $_.Exception.Message
+        }
     }
 
     Write-Host "`nPress any key to return to menu..."

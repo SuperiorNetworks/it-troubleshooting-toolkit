@@ -1066,9 +1066,10 @@ For support, feature requests, or bug reports:
 
 ## Change Log
 
-### Version 3.22.1 (2026-12-22) - CHECKUP TEMP FILE FIX
+### Version 3.22.1 (2026-12-22) - CHECKUP FIXES
 
-- System Checkup Report: user temp folders are now counted (they showed 0 MB)
+- System Checkup Report no longer stops (and closes the menu) on a server without the BitLocker feature; missing commands are listed under "Not checked"
+- User temp folders are now counted (they showed 0 MB)
 
 ### Version 3.22.0 (2026-12-22) - MENU IN ORDER, CHECKUP PERFORMANCE
 
