@@ -1071,6 +1071,7 @@ For support, feature requests, or bug reports:
 - Main menu renumbered so it reads in order: HP printer is 5, System Checkup Report is 6, MAS is 9 and 9B
 - System Checkup Report adds RAM in use, CPU load, disk activity, page file and top programs
 - Drive lines show the volume label and percent free
+- Also reports BitLocker on every drive (with a recovery key check), the Windows Update schedule, malware scan dates and temporary file sizes
 
 ### Version 3.21.0 (2026-12-22) - SYSTEM CHECKUP REPORT
 
