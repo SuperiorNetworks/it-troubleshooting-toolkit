@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.21.0
+Version: 3.22.0
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -116,6 +116,7 @@ Change Log:
 2026-11-03 v3.20.0 - Added Claude Temporary Access as menu option 8 (temporary SSH over Tailscale, removed automatically).
 2026-11-04 v3.20.1 - Claude Temporary Access ready for repeat use: reusable key handled safely, survives a reboot, cleans up its profile folder.
 2026-12-22 v3.21.0 - Added System Checkup Report as menu option 9 (read-only health and security report).
+2026-12-22 v3.22.0 - Main menu renumbered in order (HP printer 5, System Checkup 6, MAS 9 and 9B); System Checkup adds performance numbers.
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -236,7 +237,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.21.0"
+    $scriptVersion = "3.22.0"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -259,8 +260,8 @@ function Show-Menu {
     Write-Host "  Troubleshooting Tools:" -ForegroundColor White
     Write-Host "    3. StorageCraft Troubleshooter" -ForegroundColor Cyan
     Write-Host "    4. ConnectWise RMM Troubleshooter" -ForegroundColor Cyan
-    Write-Host "    6. HP M404dn Printer Troubleshooter" -ForegroundColor Cyan
-    Write-Host "    9. System Checkup Report (updates, apps, errors, security)" -ForegroundColor Cyan
+    Write-Host "    5. HP M404dn Printer Troubleshooter" -ForegroundColor Cyan
+    Write-Host "    6. System Checkup Report (updates, performance, apps, security)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Project Tools:" -ForegroundColor White
     Write-Host "    7. Project Planner (share scan and migration report)" -ForegroundColor Cyan
@@ -269,8 +270,8 @@ function Show-Menu {
     Write-Host "    8. Claude Temporary Access (SSH, removed automatically)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Windows/Office Activation:" -ForegroundColor White
-    Write-Host "    5. Run MassGrave Activation Scripts (MAS)" -ForegroundColor Magenta
-    Write-Host "    5B. Run MAS (Alternative DoH Method)" -ForegroundColor Magenta
+    Write-Host "    9. Run MassGrave Activation Scripts (MAS)" -ForegroundColor Magenta
+    Write-Host "    9B. Run MAS (Alternative DoH Method)" -ForegroundColor Magenta
     Write-Host ""
     Write-Host "    Q. Quit" -ForegroundColor Red
     Write-Host ""
@@ -936,7 +937,7 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.21.0"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.22.0"
 
 # Main menu loop
 do {
@@ -981,8 +982,8 @@ do {
                 throw
             }
         }
-        '6' {
-            Write-AuditLog -action "Menu Selection" -details "Option 6: HP M404dn Printer Troubleshooter"
+        '5' {
+            Write-AuditLog -action "Menu Selection" -details "Option 5: HP M404dn Printer Troubleshooter"
             try {
                 Run-HPM404dnTroubleshooter
             } catch {
@@ -1008,8 +1009,8 @@ do {
                 throw
             }
         }
-        '9' {
-            Write-AuditLog -action "Menu Selection" -details "Option 9: System Checkup Report"
+        '6' {
+            Write-AuditLog -action "Menu Selection" -details "Option 6: System Checkup Report"
             try {
                 Run-SystemCheckup
             } catch {
@@ -1017,8 +1018,8 @@ do {
                 throw
             }
         }
-        '5' {
-            Write-AuditLog -action "Menu Selection" -details "Option 5: Run MassGrave Activation Scripts"
+        '9' {
+            Write-AuditLog -action "Menu Selection" -details "Option 9: Run MassGrave Activation Scripts"
             try {
                 Run-MassGraveActivation -UseDoH $false
             } catch {
@@ -1026,8 +1027,8 @@ do {
                 throw
             }
         }
-        '5B' {
-            Write-AuditLog -action "Menu Selection" -details "Option 5B: Run MassGrave Activation Scripts (DoH Fallback)"
+        '9B' {
+            Write-AuditLog -action "Menu Selection" -details "Option 9B: Run MassGrave Activation Scripts (DoH Fallback)"
             try {
                 Run-MassGraveActivation -UseDoH $true
             } catch {

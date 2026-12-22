@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.21.0
+**Version:** 3.22.0
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -23,7 +23,7 @@ The **IT Troubleshooting Toolkit** is a comprehensive PowerShell-based solution 
 - **ImageManager Integration** - Query replication queue and manage backup jobs
 - **Service Management** - Control ImageManager service (start/stop/restart/status)
 - **StorageCraft Log Browsing** - Built-in log library and pager for StorageCraft SPX and ImageManager logs
-- **System Checkup Report** - Read-only health and security report (updates, apps, event errors, cyber risks), saved to C:\ITTools\Reports (menu option 9)
+- **System Checkup Report** - Read-only health and security report (updates, performance, apps, event errors, cyber risks), saved to C:\ITTools\Reports (menu option 6)
 - **Project Planner** - Scans a file share and builds an offline migration planning report (sizes, problem names, folder tree, optional MRPeasy link check)
 - **Automated Deployment** - One-command installation and auto-update system
 - **Comprehensive Logging** - Track all operations with detailed audit trails
@@ -106,7 +106,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.21.0
+IT Troubleshooting Toolkit - v3.22.0
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -115,7 +115,8 @@ Toolkit Management:
 Troubleshooting Tools:
   3. StorageCraft Troubleshooter
   4. ConnectWise RMM Troubleshooter
-  6. HP M404dn Printer Troubleshooter
+  5. HP M404dn Printer Troubleshooter
+  6. System Checkup Report (updates, performance, apps, security)
 
 Project Tools:
   7. Project Planner (share scan and migration report)
@@ -124,8 +125,8 @@ Remote Support:
   8. Claude Temporary Access (SSH, removed automatically)
 
 Windows/Office Activation:
-  5. Run MassGrave Activation Scripts (MAS)
-  5B. Run MAS (Alternative DoH Method)
+  9. Run MassGrave Activation Scripts (MAS)
+  9B. Run MAS (Alternative DoH Method)
 
   Q. Quit
 ```
@@ -138,7 +139,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.21.0
+macOS Troubleshooter Terminal - Toolkit v3.22.0
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -156,7 +157,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.21.0
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.22.0
 ```
 
 ### Help Guide (Option H)
@@ -205,7 +206,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.21.0
+ConnectWise RMM Troubleshooter - Toolkit v3.22.0
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -298,7 +299,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.21.0
+HP M404dn Printer Troubleshooter - Toolkit v3.22.0
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -349,7 +350,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.21.0
+StorageCraft Troubleshooter - Toolkit v3.22.0
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -709,7 +710,7 @@ problem is reported.
 
 ---
 
-### HP M404dn Printer Troubleshooter (Option 6)
+### HP M404dn Printer Troubleshooter (Option 5)
 
 **Purpose:** Diagnose and repair HP LaserJet Pro M404dn printing problems from a single guided submenu.
 
@@ -1064,6 +1065,13 @@ For support, feature requests, or bug reports:
 ---
 
 ## Change Log
+
+### Version 3.22.0 (2026-12-22) - MENU IN ORDER, CHECKUP PERFORMANCE
+
+- Main menu renumbered so it reads in order: HP printer is 5, System Checkup Report is 6, MAS is 9 and 9B
+- System Checkup Report adds RAM in use, CPU load, disk activity, page file and top programs
+- Drive lines show the volume label and percent free
+- Also reports BitLocker on every drive (with a recovery key check), the Windows Update schedule, malware scan dates and temporary file sizes
 
 ### Version 3.21.0 (2026-12-22) - SYSTEM CHECKUP REPORT
 

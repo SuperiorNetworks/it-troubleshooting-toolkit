@@ -4,7 +4,7 @@ System Checkup Report - read-only health and security report for one Windows mac
 
 .DESCRIPTION
 Name: system_checkup.ps1
-Version: 3.21.0
+Version: 3.22.0
 Purpose: Health and security report for a PC or server checkup: updates, apps, event
          log errors and common cyber risks. Changes no settings.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -13,11 +13,11 @@ Copyright: 2026, Superior Networks LLC
 Path: C:\ITTools\Scripts\system_checkup.ps1
 
 What This Script Does:
-  - Lists disks, drive health, pending Windows updates and pending restart
+  - Lists every local drive, drive health, RAM in use, CPU and disk load, top programs, pending Windows updates and pending restart
   - Lists installed apps, app updates (winget) and old or remote access software
   - Summarizes System and Application event log errors for 30 days
   - Checks antivirus, firewall, Remote Desktop, SMB1, BitLocker, sign-in failures,
-    administrators, password rules, shares and (on a domain controller) accounts
+    update schedule, malware scans, temporary file sizes, administrators, password rules, shares and (on a domain controller) accounts
 
 Input:
   - The local machine only
@@ -31,6 +31,9 @@ Dependencies:
 
 Change Log:
 2026-12-22 v3.21.0 - Initial release (Dwain Henderson Jr)
+2026-12-22 v3.22.0 - Performance section: RAM in use, CPU, disk activity, page file, top programs;
+                    drive lines show label and percent free; BitLocker on every drive with
+                    recovery key check; update schedule; malware scan dates; temp file sizes (Dwain Henderson Jr)
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -53,13 +56,49 @@ Add-Line "RAM:     $([math]::Round($cs.TotalPhysicalMemory/1GB)) GB"
 Add-Line "Restart: $($os.LastBootUpTime)"
 if ($os.Caption -match 'Windows (7|8|10)\b|Server (2008|2012)') { Add-Flag "Windows version is out of support: $($os.Caption)" }
 Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object Size | ForEach-Object {
-    Add-Line "Disk $($_.DeviceID) $([math]::Round($_.FreeSpace/1GB)) GB free of $([math]::Round($_.Size/1GB)) GB"
+    Add-Line "Disk $($_.DeviceID) [$($_.VolumeName)] $([math]::Round($_.FreeSpace/1GB)) GB free of $([math]::Round($_.Size/1GB)) GB ($([math]::Round(100*$_.FreeSpace/$_.Size))% free)"
     if ($_.FreeSpace / $_.Size -lt 0.15) { Add-Flag "Disk $($_.DeviceID) has less than 15% free" }
 }
 Get-PhysicalDisk | ForEach-Object {
     Add-Line "Drive:   $($_.FriendlyName) - $($_.HealthStatus)"
     if ($_.HealthStatus -ne 'Healthy') { Add-Flag "Drive not healthy: $($_.FriendlyName)" }
 }
+
+Add-Section 'Performance right now'
+$totalGB = [math]::Round($os.TotalVisibleMemorySize/1MB, 1)
+$usedGB  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory)/1MB, 1)
+$ramPct  = [math]::Round(100 * $usedGB / $totalGB)
+Add-Line "RAM in use: $usedGB of $totalGB GB ($ramPct%)"
+if ($ramPct -ge 85) { Add-Flag "RAM is $ramPct% in use" }
+$upDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+Add-Line "Up since last restart: $upDays days"
+if ($upDays -gt 30) { Add-Flag "No restart in $upDays days" }
+$cpuInfo = Get-CimInstance Win32_Processor | Select-Object -First 1
+Add-Line "Processor: $($cpuInfo.Name.Trim()) ($($cs.NumberOfLogicalProcessors) threads)"
+$names = '\Processor(_Total)\% Processor Time', '\PhysicalDisk(_Total)\Avg. Disk Queue Length', '\PhysicalDisk(_Total)\% Idle Time'
+$samples = (Get-Counter -Counter $names -SampleInterval 1 -MaxSamples 5).CounterSamples
+if ($samples) {
+    $cpu   = [math]::Round(($samples | Where-Object Path -like '*processor time' | Measure-Object CookedValue -Average).Average)
+    $queue = [math]::Round(($samples | Where-Object Path -like '*queue length' | Measure-Object CookedValue -Average).Average, 2)
+    $busy  = [math]::Round(100 - ($samples | Where-Object Path -like '*idle time' | Measure-Object CookedValue -Average).Average)
+    if ($busy -lt 0) { $busy = 0 }
+    Add-Line "CPU load (5 second average): $cpu%"
+    Add-Line "Disk busy: $busy%   Disk queue: $queue"
+    if ($cpu -ge 80)  { Add-Flag "CPU load is $cpu%" }
+    if ($queue -ge 2) { Add-Flag "Disk is backed up (queue $queue)" }
+} else { Add-Line 'CPU and disk load: could not read performance counters' }
+Get-CimInstance Win32_PageFileUsage | ForEach-Object {
+    Add-Line "Page file $($_.Name): $($_.CurrentUsage) MB in use of $($_.AllocatedBaseSize) MB (peak $($_.PeakUsage) MB)"
+    if ($_.AllocatedBaseSize -and ($_.PeakUsage / $_.AllocatedBaseSize) -ge 0.8) { Add-Flag 'Page file peaked above 80%: the machine has run short of RAM' }
+}
+Add-Line 'Top programs by memory:'
+Get-Process | Group-Object ProcessName | ForEach-Object {
+    New-Object PSObject -Property @{ Name = $_.Name; MB = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum/1MB); Count = $_.Count }
+} | Sort-Object MB -Descending | Select-Object -First 8 | ForEach-Object { Add-Line "  $($_.MB) MB  $($_.Name) (x$($_.Count))" }
+Add-Line 'Top programs by CPU time since restart:'
+Get-Process | Where-Object CPU | Group-Object ProcessName | ForEach-Object {
+    New-Object PSObject -Property @{ Name = $_.Name; Sec = [math]::Round(($_.Group | Measure-Object CPU -Sum).Sum) }
+} | Sort-Object Sec -Descending | Select-Object -First 5 | ForEach-Object { Add-Line "  $($_.Sec) s  $($_.Name)" }
 
 Add-Section 'Windows updates'
 $last = Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn | Select-Object -Last 1
@@ -71,6 +110,24 @@ try {
     foreach ($u in $found) { Add-Line "  $($u.Title)" }
     if ($found.Count -gt 0) { Add-Flag "$($found.Count) Windows/Microsoft updates waiting" }
 } catch { Add-Line "Could not check for updates: $($_.Exception.Message)" }
+$au = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+$wu = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+$mode = 'Automatic (Windows default, no policy set)'
+if ($au.NoAutoUpdate -eq 1) { $mode = 'MANUAL: automatic updates turned off by policy' }
+elseif ($au.AUOptions -eq 2) { $mode = 'Manual: notify before download (policy)' }
+elseif ($au.AUOptions -eq 3) { $mode = 'Semi-automatic: download, then ask to install (policy)' }
+elseif ($au.AUOptions -eq 4) { $mode = "Automatic on a schedule (policy): day $($au.ScheduledInstallDay) (0 = every day), hour $($au.ScheduledInstallTime)" }
+elseif ($au.AUOptions -eq 5) { $mode = 'Local admin chooses (policy)' }
+elseif ($au.AUOptions -eq 7) { $mode = 'Automatic download, install and restart by hand (policy, server)' }
+Add-Line "Update schedule: $mode"
+if ($mode -match '^(MANUAL|Manual|Semi)') { Add-Flag "Windows updates are not automatic: $mode" }
+if ($wu.WUServer) { Add-Line "Update source: WSUS server $($wu.WUServer)" } else { Add-Line 'Update source: Microsoft (no WSUS server)' }
+$svc = Get-CimInstance Win32_Service -Filter "Name='wuauserv'"
+Add-Line "Windows Update service: $($svc.StartMode), $($svc.State)"
+if ($svc.StartMode -eq 'Disabled') { Add-Flag 'Windows Update service is disabled' }
+$ux = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+if ($ux.ActiveHoursStart -ne $null) { Add-Line "Active hours (no restarts): $($ux.ActiveHoursStart):00 to $($ux.ActiveHoursEnd):00" }
+if ($ux.PauseUpdatesExpiryTime) { Add-Line "Updates paused until: $($ux.PauseUpdatesExpiryTime)"; Add-Flag 'Windows updates are paused' }
 if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) { Add-Flag 'Restart pending' }
 
@@ -111,6 +168,12 @@ if ($d) {
     Add-Line "Defender: realtime=$($d.RealTimeProtectionEnabled) signatures=$($d.AntivirusSignatureLastUpdated) tamper=$($d.IsTamperProtected)"
     if (-not $d.RealTimeProtectionEnabled -and @($av).Count -le 1) { Add-Flag 'Antivirus real-time protection appears to be off' }
 } elseif (-not $av) { Add-Flag 'No antivirus found' }
+if ($d) {
+    Add-Line "Malware scans: last quick $($d.QuickScanEndTime)   last full $($d.FullScanEndTime)"
+    if ($d.RealTimeProtectionEnabled -and (-not $d.QuickScanEndTime -or $d.QuickScanEndTime -lt (Get-Date).AddDays(-30))) { Add-Flag 'No Defender quick scan in 30 days' }
+    if ($d.AntivirusSignatureLastUpdated -lt (Get-Date).AddDays(-7)) { Add-Flag 'Defender signatures are more than 7 days old' }
+}
+Get-MpThreat | Select-Object -First 10 | ForEach-Object { Add-Line "  Threat on record: $($_.ThreatName) (active=$($_.IsActive))" }
 $threats = @(Get-MpThreatDetection | Where-Object InitialDetectionTime -gt (Get-Date).AddDays(-365))
 Add-Line "Defender detections, 1 year: $($threats.Count)"
 if ($threats.Count) { Add-Flag "$($threats.Count) Defender threat detections in the last year" }
@@ -126,11 +189,16 @@ if ((Get-ItemProperty $ts).fDenyTSConnections -eq 0) {
 } else { Add-Line 'Remote Desktop: off' }
 if ((Get-SmbServerConfiguration).EnableSMB1Protocol) { Add-Flag 'SMB1 file sharing is enabled (old, unsafe)' }
 if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 0) { Add-Flag 'User Account Control is off' }
-$bl = Get-BitLockerVolume -MountPoint $env:SystemDrive
-if ($bl) {
-    Add-Line "BitLocker $($env:SystemDrive): $($bl.ProtectionStatus)"
-    if ("$($bl.ProtectionStatus)" -ne 'On') { Add-Flag 'System drive is not encrypted (BitLocker off)' }
-} else { Add-Line 'BitLocker: not available or not checked' }
+$bl = @(Get-BitLockerVolume)
+if ($bl.Count) {
+    foreach ($v in $bl) {
+        Add-Line "Encryption (BitLocker) $($v.MountPoint) $($v.VolumeType): protection $($v.ProtectionStatus), $($v.VolumeStatus), $($v.EncryptionPercentage)%, method $($v.EncryptionMethod), keys: $(($v.KeyProtector | ForEach-Object { $_.KeyProtectorType }) -join ', ')"
+        if ("$($v.ProtectionStatus)" -ne 'On') { Add-Flag "Drive $($v.MountPoint) is not encrypted (BitLocker off)" }
+        elseif (-not ($v.KeyProtector | Where-Object { "$($_.KeyProtectorType)" -eq 'RecoveryPassword' })) { Add-Flag "Drive $($v.MountPoint) is encrypted with no recovery key: save one before anything else" }
+    }
+} else { Add-Line 'Encryption (BitLocker): not installed or could not be read on this machine' }
+$tpm = Get-Tpm
+if ($tpm) { Add-Line "TPM chip: present=$($tpm.TpmPresent) ready=$($tpm.TpmReady)" }
 $fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddDays(-30)} -MaxEvents 5000).Count
 $lock = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740; StartTime=(Get-Date).AddDays(-30)}).Count
 $wipe = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102; StartTime=(Get-Date).AddDays(-365)}).Count
@@ -156,6 +224,29 @@ if ($isDC -and (Get-Command Get-ADUser)) {
         if (-not $_.LastLogonDate -or $_.LastLogonDate -lt (Get-Date).AddDays(-90)) { Add-Flag "Enabled account unused 90+ days: $($_.SamAccountName)" }
     }
 }
+
+Add-Section 'Temporary files'
+function Get-FolderMB($path) {
+    $sum = (Get-ChildItem -Path $path -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    if ($sum) { [math]::Round($sum/1MB) } else { 0 }
+}
+$tempTotal = 0
+$tempSpots = @(
+    @('User temp folders (all users)', "$env:SystemDrive\Users\*\AppData\Local\Temp"),
+    @('Windows temp', "$env:windir\Temp"),
+    @('Windows Update download cache', "$env:windir\SoftwareDistribution\Download"),
+    @('Recycle bin', ($env:SystemDrive + '\$Recycle.Bin')),
+    @('Crash dumps', "$env:windir\Minidump"),
+    @('Delivery Optimization cache', "$env:windir\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache")
+)
+foreach ($t in $tempSpots) {
+    $mb = Get-FolderMB $t[1]
+    $tempTotal += $mb
+    Add-Line "  $mb MB  $($t[0])"
+}
+if (Test-Path "$env:windir\MEMORY.DMP") { $mb = [math]::Round((Get-Item "$env:windir\MEMORY.DMP" -Force).Length/1MB); $tempTotal += $mb; Add-Line "  $mb MB  Memory dump file" }
+Add-Line "Total: $([math]::Round($tempTotal/1024, 1)) GB could be cleaned up"
+if ($tempTotal -ge 10240) { Add-Flag "$([math]::Round($tempTotal/1024)) GB of temporary files" }
 
 Add-Section 'Backup and business services'
 Get-Service | Where-Object { $_.DisplayName -match 'ShadowProtect|StorageCraft|ImageManager|Raven|Payroll|QuickBooks' } |
