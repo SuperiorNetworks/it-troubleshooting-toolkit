@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.20.1
+**Version:** 3.21.0
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -23,6 +23,7 @@ The **IT Troubleshooting Toolkit** is a comprehensive PowerShell-based solution 
 - **ImageManager Integration** - Query replication queue and manage backup jobs
 - **Service Management** - Control ImageManager service (start/stop/restart/status)
 - **StorageCraft Log Browsing** - Built-in log library and pager for StorageCraft SPX and ImageManager logs
+- **System Checkup Report** - Read-only health and security report (updates, apps, event errors, cyber risks), saved to C:\ITTools\Reports (menu option 9)
 - **Project Planner** - Scans a file share and builds an offline migration planning report (sizes, problem names, folder tree, optional MRPeasy link check)
 - **Automated Deployment** - One-command installation and auto-update system
 - **Comprehensive Logging** - Track all operations with detailed audit trails
@@ -105,7 +106,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.20.1
+IT Troubleshooting Toolkit - v3.21.0
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -137,7 +138,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.20.1
+macOS Troubleshooter Terminal - Toolkit v3.21.0
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -155,7 +156,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.20.1
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.21.0
 ```
 
 ### Help Guide (Option H)
@@ -204,7 +205,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.20.1
+ConnectWise RMM Troubleshooter - Toolkit v3.21.0
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -297,7 +298,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.20.1
+HP M404dn Printer Troubleshooter - Toolkit v3.21.0
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -348,7 +349,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.20.1
+StorageCraft Troubleshooter - Toolkit v3.21.0
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -1063,6 +1064,13 @@ For support, feature requests, or bug reports:
 ---
 
 ## Change Log
+
+### Version 3.21.0 (2026-12-22) - SYSTEM CHECKUP REPORT
+
+- New menu option 9: read-only health and security report for a PC or server
+- Lists pending updates, installed apps, event log errors and common cyber risks
+- Saves the report to `C:\ITTools\Reports`, with "Things to look at" first
+- Both bootstraps now require `system_checkup.ps1`
 
 ### Version 3.20.1 (2026-11-04) - CLAUDE TEMPORARY ACCESS FOR REPEAT USE
 

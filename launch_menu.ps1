@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.20.1
+Version: 3.21.0
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -115,6 +115,7 @@ Change Log:
 2026-10-08 v3.19.4 - HP M404dn submenu: recommended workflow covers option 3 (network install, have the IP ready).
 2026-11-03 v3.20.0 - Added Claude Temporary Access as menu option 8 (temporary SSH over Tailscale, removed automatically).
 2026-11-04 v3.20.1 - Claude Temporary Access ready for repeat use: reusable key handled safely, survives a reboot, cleans up its profile folder.
+2026-12-22 v3.21.0 - Added System Checkup Report as menu option 9 (read-only health and security report).
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -235,7 +236,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.20.1"
+    $scriptVersion = "3.21.0"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -259,6 +260,7 @@ function Show-Menu {
     Write-Host "    3. StorageCraft Troubleshooter" -ForegroundColor Cyan
     Write-Host "    4. ConnectWise RMM Troubleshooter" -ForegroundColor Cyan
     Write-Host "    6. HP M404dn Printer Troubleshooter" -ForegroundColor Cyan
+    Write-Host "    9. System Checkup Report (updates, apps, errors, security)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Project Tools:" -ForegroundColor White
     Write-Host "    7. Project Planner (share scan and migration report)" -ForegroundColor Cyan
@@ -712,6 +714,24 @@ function Run-ClaudeTempAccess {
     & $scriptPath
 }
 
+function Run-SystemCheckup {
+    Write-Host "`n=== System Checkup Report ===" -ForegroundColor Cyan
+
+    $scriptPath = Join-Path $installPath "system_checkup.ps1"
+
+    if (-not (Test-Path $scriptPath)) {
+        Write-Host "`nError: System Checkup Report not found!" -ForegroundColor Red
+        Write-Host "Please use Option 1 to download and install first." -ForegroundColor Yellow
+        Write-AuditLog -action "System Checkup" -level "ERROR" -errorMessage "Script not found: $scriptPath"
+    } else {
+        Write-AuditLog -action "System Checkup" -details "Launched system_checkup.ps1"
+        & $scriptPath
+    }
+
+    Write-Host "`nPress any key to return to menu..."
+    $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+}
+
 function Run-ProjectPlanner {
     Write-Host "`n=== Launching Project Planner ===" -ForegroundColor Cyan
 
@@ -916,12 +936,12 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.20.1"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.21.0"
 
 # Main menu loop
 do {
     Show-Menu
-    Write-Host "  Select an option (1-8 or Q): " -NoNewline -ForegroundColor White
+    Write-Host "  Select an option (1-9 or Q): " -NoNewline -ForegroundColor White
     $choice = Read-Host
     
     switch ($choice.ToUpper()) {
@@ -985,6 +1005,15 @@ do {
                 Run-ClaudeTempAccess
             } catch {
                 Write-AuditLog -action "Claude Temporary Access" -level "ERROR" -errorMessage $_.Exception.Message
+                throw
+            }
+        }
+        '9' {
+            Write-AuditLog -action "Menu Selection" -details "Option 9: System Checkup Report"
+            try {
+                Run-SystemCheckup
+            } catch {
+                Write-AuditLog -action "System Checkup" -level "ERROR" -errorMessage $_.Exception.Message
                 throw
             }
         }
