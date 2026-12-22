@@ -1,0 +1,171 @@
+<#
+.SYNOPSIS
+System Checkup Report - read-only health and security report for one Windows machine
+
+.DESCRIPTION
+Name: system_checkup.ps1
+Version: 3.21.0
+Purpose: Health and security report for a PC or server checkup: updates, apps, event
+         log errors and common cyber risks. Changes no settings.
+Author: Dwain Henderson Jr. | Superior Networks LLC
+Contact: (937) 985-2480
+Copyright: 2026, Superior Networks LLC
+Path: C:\ITTools\Scripts\system_checkup.ps1
+
+What This Script Does:
+  - Lists disks, drive health, pending Windows updates and pending restart
+  - Lists installed apps, app updates (winget) and old or remote access software
+  - Summarizes System and Application event log errors for 30 days
+  - Checks antivirus, firewall, Remote Desktop, SMB1, BitLocker, sign-in failures,
+    administrators, password rules, shares and (on a domain controller) accounts
+
+Input:
+  - The local machine only
+
+Output:
+  - C:\ITTools\Reports\Checkup-<computer>-<date-time>.txt, "Things to look at" first.
+    The report holds user names and share paths: treat it as client data.
+
+Dependencies:
+  - Windows PowerShell 4.0 or higher, run as administrator
+
+Change Log:
+2026-12-22 v3.21.0 - Initial release (Dwain Henderson Jr)
+#>
+
+$ErrorActionPreference = 'SilentlyContinue'
+$body  = New-Object System.Collections.Generic.List[string]
+$flags = New-Object System.Collections.Generic.List[string]
+function Add-Line($t)    { $body.Add([string]$t) }
+function Add-Flag($t)    { $flags.Add("  ! $t") }
+function Add-Section($t) { $body.Add(''); $body.Add("--- $t ---"); Write-Host "Checking $t ..." }
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+if (-not $admin) { Add-Flag 'NOT run as administrator: security results are incomplete' }
+$os = Get-CimInstance Win32_OperatingSystem
+$cs = Get-CimInstance Win32_ComputerSystem
+$isDC = $cs.DomainRole -ge 4
+
+Add-Section 'System'
+Add-Line "Model:   $($cs.Manufacturer) $($cs.Model)  S/N $((Get-CimInstance Win32_BIOS).SerialNumber)"
+Add-Line "Windows: $($os.Caption) $($os.Version)"
+Add-Line "RAM:     $([math]::Round($cs.TotalPhysicalMemory/1GB)) GB"
+Add-Line "Restart: $($os.LastBootUpTime)"
+if ($os.Caption -match 'Windows (7|8|10)\b|Server (2008|2012)') { Add-Flag "Windows version is out of support: $($os.Caption)" }
+Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object Size | ForEach-Object {
+    Add-Line "Disk $($_.DeviceID) $([math]::Round($_.FreeSpace/1GB)) GB free of $([math]::Round($_.Size/1GB)) GB"
+    if ($_.FreeSpace / $_.Size -lt 0.15) { Add-Flag "Disk $($_.DeviceID) has less than 15% free" }
+}
+Get-PhysicalDisk | ForEach-Object {
+    Add-Line "Drive:   $($_.FriendlyName) - $($_.HealthStatus)"
+    if ($_.HealthStatus -ne 'Healthy') { Add-Flag "Drive not healthy: $($_.FriendlyName)" }
+}
+
+Add-Section 'Windows updates'
+$last = Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn | Select-Object -Last 1
+Add-Line "Last installed: $($last.HotFixID) $($last.InstalledOn)"
+if ($last.InstalledOn -lt (Get-Date).AddDays(-60)) { Add-Flag 'No Windows update installed in 60 days' }
+try {
+    $found = (New-Object -ComObject Microsoft.Update.Session -ErrorAction Stop).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0').Updates
+    Add-Line "Waiting to install: $($found.Count)"
+    foreach ($u in $found) { Add-Line "  $($u.Title)" }
+    if ($found.Count -gt 0) { Add-Flag "$($found.Count) Windows/Microsoft updates waiting" }
+} catch { Add-Line "Could not check for updates: $($_.Exception.Message)" }
+if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) { Add-Flag 'Restart pending' }
+
+Add-Section 'Installed apps'
+$paths = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+         'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$apps = Get-ItemProperty $paths | Where-Object { $_.DisplayName -and -not $_.SystemComponent } | Sort-Object DisplayName, DisplayVersion -Unique
+foreach ($a in $apps) { Add-Line "  $($a.DisplayName)  [$($a.DisplayVersion)]" }
+$apps | Where-Object { $_.DisplayName -match 'Kaspersky|Flash Player|Silverlight|Java \d|Acrobat (9|X|XI)\b|Acrobat.*201[57]|Office.*(2007|2010|2013|2016|2019)|QuickBooks.*20(1\d|2[0-3])\b' } |
+    ForEach-Object { Add-Flag "Old or risky software: $($_.DisplayName)" }
+$apps | Where-Object { $_.DisplayName -match 'TeamViewer|AnyDesk|ScreenConnect|LogMeIn|Splashtop|GoToMyPC|VNC|RustDesk|Atera|Ninja' } |
+    ForEach-Object { Add-Flag "Remote access tool, confirm it is wanted: $($_.DisplayName)" }
+
+Add-Section 'App updates (winget)'
+if (Get-Command winget) {
+    winget upgrade --accept-source-agreements --disable-interactivity 2>&1 |
+        Where-Object { "$_" -match '[A-Za-z0-9]{3}' } | ForEach-Object { Add-Line "  $_" }
+} else { Add-Line '  winget is not on this machine: check app versions by hand (normal on Server 2019)' }
+
+Add-Section 'Event log errors, last 30 days'
+foreach ($log in 'System', 'Application') {
+    $ev = @(Get-WinEvent -FilterHashtable @{LogName=$log; Level=1,2; StartTime=(Get-Date).AddDays(-30)})
+    Add-Line "$log errors: $($ev.Count)"
+    $ev | Group-Object ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 8 | ForEach-Object {
+        $msg = ("$($_.Group[0].Message)" -split "`r?`n")[0]
+        if ($msg.Length -gt 140) { $msg = $msg.Substring(0, 140) }
+        Add-Line "  $($_.Count) x $($_.Name): $msg"
+    }
+    if ($ev | Where-Object { $_.ProviderName -match '^(disk|Ntfs|storahci|stornvme)$' -and $_.Id -in 7,11,51,55,153 }) { Add-Flag 'Disk or file system errors in the event log' }
+}
+
+Add-Section 'Security'
+$av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct
+if ($av) { Add-Line "Antivirus: $(($av.displayName | Sort-Object -Unique) -join ', ')" }
+$d = Get-MpComputerStatus
+if ($d) {
+    Add-Line "Defender: realtime=$($d.RealTimeProtectionEnabled) signatures=$($d.AntivirusSignatureLastUpdated) tamper=$($d.IsTamperProtected)"
+    if (-not $d.RealTimeProtectionEnabled -and @($av).Count -le 1) { Add-Flag 'Antivirus real-time protection appears to be off' }
+} elseif (-not $av) { Add-Flag 'No antivirus found' }
+$threats = @(Get-MpThreatDetection | Where-Object InitialDetectionTime -gt (Get-Date).AddDays(-365))
+Add-Line "Defender detections, 1 year: $($threats.Count)"
+if ($threats.Count) { Add-Flag "$($threats.Count) Defender threat detections in the last year" }
+Get-NetFirewallProfile | ForEach-Object {
+    Add-Line "Firewall $($_.Name): $($_.Enabled)"
+    if ("$($_.Enabled)" -eq 'False') { Add-Flag "Windows firewall off: $($_.Name)" }
+}
+$ts = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+if ((Get-ItemProperty $ts).fDenyTSConnections -eq 0) {
+    $nla = (Get-ItemProperty "$ts\WinStations\RDP-Tcp").UserAuthentication
+    Add-Line "Remote Desktop: ON (NLA=$nla)"
+    Add-Flag 'Remote Desktop is on: confirm it is not reachable from the internet'
+} else { Add-Line 'Remote Desktop: off' }
+if ((Get-SmbServerConfiguration).EnableSMB1Protocol) { Add-Flag 'SMB1 file sharing is enabled (old, unsafe)' }
+if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 0) { Add-Flag 'User Account Control is off' }
+$bl = Get-BitLockerVolume -MountPoint $env:SystemDrive
+if ($bl) {
+    Add-Line "BitLocker $($env:SystemDrive): $($bl.ProtectionStatus)"
+    if ("$($bl.ProtectionStatus)" -ne 'On') { Add-Flag 'System drive is not encrypted (BitLocker off)' }
+} else { Add-Line 'BitLocker: not available or not checked' }
+$fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddDays(-30)} -MaxEvents 5000).Count
+$lock = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740; StartTime=(Get-Date).AddDays(-30)}).Count
+$wipe = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102; StartTime=(Get-Date).AddDays(-365)}).Count
+Add-Line "Failed sign-ins (30 days): $fail   Lockouts: $lock   Security log cleared (1 year): $wipe"
+if ($fail -gt 100) { Add-Flag "$fail failed sign-ins in 30 days" }
+if ($wipe) { Add-Flag 'Security log was cleared in the last year' }
+Add-Line 'Administrators:'
+net localgroup Administrators | Select-Object -Skip 6 | Where-Object { $_ -and $_ -notmatch 'command completed' } | ForEach-Object { Add-Line "  $_" }
+Add-Line 'Password rules:'
+net accounts | Where-Object { $_ -match 'password|Lockout' } | ForEach-Object { Add-Line "  $_" }
+Add-Line 'Shares:'
+Get-SmbShare -Special $false | ForEach-Object {
+    $who = (Get-SmbShareAccess -Name $_.Name | ForEach-Object { "$($_.AccountName)=$($_.AccessRight)" }) -join '; '
+    Add-Line "  $($_.Name)  $($_.Path)  ($who)"
+    if ($who -match 'Everyone=(Full|Change)') { Add-Flag "Share open to Everyone: $($_.Name)" }
+}
+
+if ($isDC -and (Get-Command Get-ADUser)) {
+    Add-Section 'Domain accounts'
+    Add-Line "Domain Admins: $((Get-ADGroupMember 'Domain Admins').SamAccountName -join ', ')"
+    Get-ADUser -Filter 'Enabled -eq $true' -Properties LastLogonDate, PasswordLastSet, PasswordNeverExpires | ForEach-Object {
+        Add-Line "  $($_.SamAccountName)  last sign-in $($_.LastLogonDate)  password set $($_.PasswordLastSet)  never expires=$($_.PasswordNeverExpires)"
+        if (-not $_.LastLogonDate -or $_.LastLogonDate -lt (Get-Date).AddDays(-90)) { Add-Flag "Enabled account unused 90+ days: $($_.SamAccountName)" }
+    }
+}
+
+Add-Section 'Backup and business services'
+Get-Service | Where-Object { $_.DisplayName -match 'ShadowProtect|StorageCraft|ImageManager|Raven|Payroll|QuickBooks' } |
+    ForEach-Object { Add-Line "Service: $($_.DisplayName) - $($_.Status)" }
+
+$head = @("=== $env:COMPUTERNAME  $(Get-Date -Format g) ===", '', "THINGS TO LOOK AT ($($flags.Count))") + $flags
+$reportDir = 'C:\ITTools\Reports'
+if (-not (Test-Path $reportDir)) { New-Item -ItemType Directory -Path $reportDir -Force | Out-Null }
+$file = Join-Path $reportDir "Checkup-$env:COMPUTERNAME-$(Get-Date -Format yyyyMMdd-HHmm).txt"
+($head + $body) | Set-Content -Path $file -Encoding UTF8
+$head
+if (Test-Path $file) { Write-Host "`nFull report saved: $file" -ForegroundColor Green }
+else { Write-Host "`nCould not save the report to $file (run PowerShell as admin)" -ForegroundColor Red }
