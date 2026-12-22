@@ -4,7 +4,7 @@ System Checkup Report - read-only health and security report for one Windows mac
 
 .DESCRIPTION
 Name: system_checkup.ps1
-Version: 3.21.0
+Version: 3.22.0
 Purpose: Health and security report for a PC or server checkup: updates, apps, event
          log errors and common cyber risks. Changes no settings.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -13,7 +13,7 @@ Copyright: 2026, Superior Networks LLC
 Path: C:\ITTools\Scripts\system_checkup.ps1
 
 What This Script Does:
-  - Lists disks, drive health, pending Windows updates and pending restart
+  - Lists every local drive, drive health, RAM in use, CPU and disk load, top programs, pending Windows updates and pending restart
   - Lists installed apps, app updates (winget) and old or remote access software
   - Summarizes System and Application event log errors for 30 days
   - Checks antivirus, firewall, Remote Desktop, SMB1, BitLocker, sign-in failures,
@@ -31,6 +31,8 @@ Dependencies:
 
 Change Log:
 2026-12-22 v3.21.0 - Initial release (Dwain Henderson Jr)
+2026-12-22 v3.22.0 - Performance section: RAM in use, CPU, disk activity, page file, top programs;
+                    drive lines show label and percent free (Dwain Henderson Jr)
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -53,13 +55,49 @@ Add-Line "RAM:     $([math]::Round($cs.TotalPhysicalMemory/1GB)) GB"
 Add-Line "Restart: $($os.LastBootUpTime)"
 if ($os.Caption -match 'Windows (7|8|10)\b|Server (2008|2012)') { Add-Flag "Windows version is out of support: $($os.Caption)" }
 Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object Size | ForEach-Object {
-    Add-Line "Disk $($_.DeviceID) $([math]::Round($_.FreeSpace/1GB)) GB free of $([math]::Round($_.Size/1GB)) GB"
+    Add-Line "Disk $($_.DeviceID) [$($_.VolumeName)] $([math]::Round($_.FreeSpace/1GB)) GB free of $([math]::Round($_.Size/1GB)) GB ($([math]::Round(100*$_.FreeSpace/$_.Size))% free)"
     if ($_.FreeSpace / $_.Size -lt 0.15) { Add-Flag "Disk $($_.DeviceID) has less than 15% free" }
 }
 Get-PhysicalDisk | ForEach-Object {
     Add-Line "Drive:   $($_.FriendlyName) - $($_.HealthStatus)"
     if ($_.HealthStatus -ne 'Healthy') { Add-Flag "Drive not healthy: $($_.FriendlyName)" }
 }
+
+Add-Section 'Performance right now'
+$totalGB = [math]::Round($os.TotalVisibleMemorySize/1MB, 1)
+$usedGB  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory)/1MB, 1)
+$ramPct  = [math]::Round(100 * $usedGB / $totalGB)
+Add-Line "RAM in use: $usedGB of $totalGB GB ($ramPct%)"
+if ($ramPct -ge 85) { Add-Flag "RAM is $ramPct% in use" }
+$upDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+Add-Line "Up since last restart: $upDays days"
+if ($upDays -gt 30) { Add-Flag "No restart in $upDays days" }
+$cpuInfo = Get-CimInstance Win32_Processor | Select-Object -First 1
+Add-Line "Processor: $($cpuInfo.Name.Trim()) ($($cs.NumberOfLogicalProcessors) threads)"
+$names = '\Processor(_Total)\% Processor Time', '\PhysicalDisk(_Total)\Avg. Disk Queue Length', '\PhysicalDisk(_Total)\% Idle Time'
+$samples = (Get-Counter -Counter $names -SampleInterval 1 -MaxSamples 5).CounterSamples
+if ($samples) {
+    $cpu   = [math]::Round(($samples | Where-Object Path -like '*processor time' | Measure-Object CookedValue -Average).Average)
+    $queue = [math]::Round(($samples | Where-Object Path -like '*queue length' | Measure-Object CookedValue -Average).Average, 2)
+    $busy  = [math]::Round(100 - ($samples | Where-Object Path -like '*idle time' | Measure-Object CookedValue -Average).Average)
+    if ($busy -lt 0) { $busy = 0 }
+    Add-Line "CPU load (5 second average): $cpu%"
+    Add-Line "Disk busy: $busy%   Disk queue: $queue"
+    if ($cpu -ge 80)  { Add-Flag "CPU load is $cpu%" }
+    if ($queue -ge 2) { Add-Flag "Disk is backed up (queue $queue)" }
+} else { Add-Line 'CPU and disk load: could not read performance counters' }
+Get-CimInstance Win32_PageFileUsage | ForEach-Object {
+    Add-Line "Page file $($_.Name): $($_.CurrentUsage) MB in use of $($_.AllocatedBaseSize) MB (peak $($_.PeakUsage) MB)"
+    if ($_.AllocatedBaseSize -and ($_.PeakUsage / $_.AllocatedBaseSize) -ge 0.8) { Add-Flag 'Page file peaked above 80%: the machine has run short of RAM' }
+}
+Add-Line 'Top programs by memory:'
+Get-Process | Group-Object ProcessName | ForEach-Object {
+    New-Object PSObject -Property @{ Name = $_.Name; MB = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum/1MB); Count = $_.Count }
+} | Sort-Object MB -Descending | Select-Object -First 8 | ForEach-Object { Add-Line "  $($_.MB) MB  $($_.Name) (x$($_.Count))" }
+Add-Line 'Top programs by CPU time since restart:'
+Get-Process | Where-Object CPU | Group-Object ProcessName | ForEach-Object {
+    New-Object PSObject -Property @{ Name = $_.Name; Sec = [math]::Round(($_.Group | Measure-Object CPU -Sum).Sum) }
+} | Sort-Object Sec -Descending | Select-Object -First 5 | ForEach-Object { Add-Line "  $($_.Sec) s  $($_.Name)" }
 
 Add-Section 'Windows updates'
 $last = Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn | Select-Object -Last 1
