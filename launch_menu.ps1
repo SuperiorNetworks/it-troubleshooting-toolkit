@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.22.0
+Version: 3.22.1
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -117,6 +117,7 @@ Change Log:
 2026-11-04 v3.20.1 - Claude Temporary Access ready for repeat use: reusable key handled safely, survives a reboot, cleans up its profile folder.
 2026-12-22 v3.21.0 - Added System Checkup Report as menu option 9 (read-only health and security report).
 2026-12-22 v3.22.0 - Main menu renumbered in order (HP printer 5, System Checkup 6, MAS 9 and 9B); System Checkup adds performance numbers.
+2026-12-22 v3.22.1 - System Checkup: user temp folders are now counted (they showed 0 MB).
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -237,7 +238,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.22.0"
+    $scriptVersion = "3.22.1"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -937,7 +938,7 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.22.0"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.22.1"
 
 # Main menu loop
 do {

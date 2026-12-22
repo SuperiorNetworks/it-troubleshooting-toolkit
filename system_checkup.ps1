@@ -4,7 +4,7 @@ System Checkup Report - read-only health and security report for one Windows mac
 
 .DESCRIPTION
 Name: system_checkup.ps1
-Version: 3.22.0
+Version: 3.22.1
 Purpose: Health and security report for a PC or server checkup: updates, apps, event
          log errors and common cyber risks. Changes no settings.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -34,6 +34,7 @@ Change Log:
 2026-12-22 v3.22.0 - Performance section: RAM in use, CPU, disk activity, page file, top programs;
                     drive lines show label and percent free; BitLocker on every drive with
                     recovery key check; update schedule; malware scan dates; temp file sizes (Dwain Henderson Jr)
+2026-12-22 v3.22.1 - User temp folders are now counted (they showed 0 MB) (Dwain Henderson Jr)
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -232,13 +233,18 @@ function Get-FolderMB($path) {
 }
 $tempTotal = 0
 $tempSpots = @(
-    @('User temp folders (all users)', "$env:SystemDrive\Users\*\AppData\Local\Temp"),
     @('Windows temp', "$env:windir\Temp"),
     @('Windows Update download cache', "$env:windir\SoftwareDistribution\Download"),
     @('Recycle bin', ($env:SystemDrive + '\$Recycle.Bin')),
     @('Crash dumps', "$env:windir\Minidump"),
     @('Delivery Optimization cache', "$env:windir\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache")
 )
+$userTemp = 0
+Get-ChildItem "$env:SystemDrive\Users" -Directory -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object {
+    $userTemp += Get-FolderMB (Join-Path $_.FullName 'AppData\Local\Temp')
+}
+$tempTotal += $userTemp
+Add-Line "  $userTemp MB  User temp folders (all users)"
 foreach ($t in $tempSpots) {
     $mb = Get-FolderMB $t[1]
     $tempTotal += $mb
