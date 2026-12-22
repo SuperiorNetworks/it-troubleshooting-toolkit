@@ -4,7 +4,7 @@ Claude Temporary Access - Opens and removes temporary SSH access for Claude
 
 .DESCRIPTION
 Name: claude_temp_access.ps1
-Version: 3.20.1
+Version: 3.21.0
 Purpose: Opens temporary admin SSH access to this PC for Claude on sn-claude1026 over Tailscale,
          then removes it automatically after a set time.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -303,7 +303,7 @@ function Show-ToolMenu {
     Write-Host ''
     Write-Host '  =================================================================' -ForegroundColor Cyan
     Write-Host '                     SUPERIOR NETWORKS LLC                        ' -ForegroundColor White
-    Write-Host '           Claude Temporary Access - Toolkit v3.20.1              ' -ForegroundColor Cyan
+    Write-Host '           Claude Temporary Access - Toolkit v3.21.0              ' -ForegroundColor Cyan
     Write-Host '  =================================================================' -ForegroundColor Cyan
     Write-Host ''
     if ($isOpen) { Write-Host '  Access is OPEN on this PC.' -ForegroundColor Yellow } else { Write-Host '  Access is closed.' -ForegroundColor Green }
