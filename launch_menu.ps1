@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.22.2
+Version: 3.23.0
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -119,6 +119,7 @@ Change Log:
 2026-12-22 v3.22.0 - Main menu renumbered in order (HP printer 5, System Checkup 6, MAS 9 and 9B); System Checkup adds performance numbers.
 2026-12-22 v3.22.1 - System Checkup: no longer stops on servers without BitLocker; user temp folders are now counted.
 2026-12-22 v3.22.2 - System Checkup: temp file step is fast and limited to 90 seconds; report saved before it.
+2026-12-24 v3.23.0 - Added Year-End Backup Copy as menu option 10 (backup folder to a USB drive, checked, with a Dec 31 reminder).
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -239,7 +240,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.22.2"
+    $scriptVersion = "3.23.0"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -267,6 +268,9 @@ function Show-Menu {
     Write-Host ""
     Write-Host "  Project Tools:" -ForegroundColor White
     Write-Host "    7. Project Planner (share scan and migration report)" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  Backup Tools:" -ForegroundColor White
+    Write-Host "    10. Year-End Backup Copy (backups to a USB drive, checked)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Remote Support:" -ForegroundColor White
     Write-Host "    8. Claude Temporary Access (SSH, removed automatically)" -ForegroundColor Cyan
@@ -740,6 +744,32 @@ function Run-SystemCheckup {
     $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
 }
 
+function Run-YearEndBackupCopy {
+    Write-Host "`n=== Year-End Backup Copy ===" -ForegroundColor Cyan
+
+    $scriptPath = Join-Path $installPath "year_end_backup_copy.ps1"
+
+    if (-not (Test-Path $scriptPath)) {
+        Write-Host "`nError: Year-End Backup Copy not found!" -ForegroundColor Red
+        Write-Host "Please use Option 1 to download and install first." -ForegroundColor Yellow
+        Write-AuditLog -action "Year-End Backup Copy" -level "ERROR" -errorMessage "Script not found: $scriptPath"
+        Write-Host "`nPress any key to return to menu..."
+        $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+        return
+    }
+
+    Write-AuditLog -action "Year-End Backup Copy" -details "Launched year_end_backup_copy.ps1"
+    try {
+        & $scriptPath
+        Write-AuditLog -action "Year-End Backup Copy" -details "Finished with exit code $LASTEXITCODE (0 good, 1 stopped, 2 failed)"
+    } catch {
+        Write-Host "`nThe copy stopped early: $($_.Exception.Message)" -ForegroundColor Red
+        Write-AuditLog -action "Year-End Backup Copy" -level "ERROR" -errorMessage $_.Exception.Message
+        Write-Host "`nPress any key to return to menu..."
+        $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+    }
+}
+
 function Run-ProjectPlanner {
     Write-Host "`n=== Launching Project Planner ===" -ForegroundColor Cyan
 
@@ -944,12 +974,12 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.22.2"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.23.0"
 
 # Main menu loop
 do {
     Show-Menu
-    Write-Host "  Select an option (1-9 or Q): " -NoNewline -ForegroundColor White
+    Write-Host "  Select an option (1-10 or Q): " -NoNewline -ForegroundColor White
     $choice = Read-Host
     
     switch ($choice.ToUpper()) {
@@ -1034,6 +1064,15 @@ do {
                 throw
             }
         }
+        '10' {
+            Write-AuditLog -action "Menu Selection" -details "Option 10: Year-End Backup Copy"
+            try {
+                Run-YearEndBackupCopy
+            } catch {
+                Write-AuditLog -action "Year-End Backup Copy" -level "ERROR" -errorMessage $_.Exception.Message
+                throw
+            }
+        }
         '9B' {
             Write-AuditLog -action "Menu Selection" -details "Option 9B: Run MassGrave Activation Scripts (DoH Fallback)"
             try {
@@ -1050,7 +1089,7 @@ do {
         }
         default {
             Write-AuditLog -action "Invalid Menu Selection" -level "WARN" -details "User entered: $choice"
-            Write-Host "`nInvalid selection. Please choose 1-8 or Q." -ForegroundColor Red
+            Write-Host "`nInvalid selection. Please choose 1-10 or Q." -ForegroundColor Red
             Start-Sleep -Seconds 2
         }
     }

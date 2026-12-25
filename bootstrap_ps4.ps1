@@ -62,6 +62,7 @@ Change Log:
                      which Defender flags as Trojan:Win32/Commando.A!ml) (Dwain Henderson Jr)
 2026-11-03 v3.20.0 - Require claude_temp_access.ps1 (Dwain Henderson Jr)
 2026-12-22 v3.21.0 - Require system_checkup.ps1 (Dwain Henderson Jr)
+2026-12-24 v3.23.0 - Require year_end_backup_copy.ps1 (Dwain Henderson Jr)
 #>
 
 # Enable TLS 1.2 for GitHub downloads
@@ -87,6 +88,7 @@ $requiredToolkitFiles = @(
     "project_planner.ps1",
     "claude_temp_access.ps1",
     "system_checkup.ps1",
+    "year_end_backup_copy.ps1",
     "hp_m404dn_troubleshooter.ps1",
     "hp_m404dn_connectivity_test.ps1",
     "hp_m404dn_spooler_repair.ps1",
