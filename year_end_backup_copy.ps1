@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.23.0
+Version: 3.24.0
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -16,18 +16,21 @@ What This Script Does:
   - Remembers the backup folder for this machine once it has been read (asks the first time, offers ImageManager folders it finds)
   - Finds the USB drive (or uses -DriveLetter)
   - Checks the backup folder can be read and the USB drive has enough free space
-  - Copies with robocopy into <USB>:\YearEnd-Backup-<year>\ (safe to run again, it resumes)
+  - Copies with robocopy (unbuffered, one file at a time) into <USB>:\YearEnd-Backup-<year>\ (safe to run again, it resumes)
+  - Shows progress every 60 seconds: file in work, amount done, speed, files left, time left
   - Checks every file arrived with the same size, then checks each MD5 the backup software saved
   - Writes a file list, a README and a log on the USB drive
   - Can add a Windows task that opens this tool every Dec 31 at 9:00 AM
 
 Input:
-  - C:\ITTools\Config\year_end_backup_copy.json   saved backup folder for this machine
+  - C:\ITTools\Config\year_end_backup_copy.json   saved source (backup folder) for this machine, and an
+                                                   optional "Label" shown in the menu and the banner
   - -Source        Backup folder (overrides and replaces the saved one)
   - -DriveLetter   USB drive letter, if the tool should not pick it
   - -Year          Year for the folder name (default: this year; in January, last year)
   - -CheckOnly     Show sizes and free space, copy nothing
   - -SkipHash      Skip the MD5 check (size check still runs)
+  - -ProgressSeconds  Seconds between progress lines (default 60)
   - -Yes           Do not ask questions (unattended and tests)
   - -AllowNonUsb   Allow a drive that is not USB (tests)
   - -RegisterYearlyReminder / -RemoveYearlyReminder
@@ -44,6 +47,7 @@ Dependencies:
 
 Change Log:
 2026-12-24 v3.23.0 - Initial release (Dwain Henderson Jr)
+2026-12-27 v3.24.0 - Source and Destination labels; live progress every 60 seconds (speed, files left, time left) for the copy and the MD5 check; optional machine label from the config file (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -52,13 +56,14 @@ param(
     [int]$Year,
     [switch]$CheckOnly,
     [switch]$SkipHash,
+    [int]$ProgressSeconds = 60,
     [switch]$Yes,
     [switch]$AllowNonUsb,
     [switch]$RegisterYearlyReminder,
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.23.0'
+$ScriptVersion = '3.24.0'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
@@ -80,6 +85,70 @@ function Format-Size {
     param([double]$Bytes)
     if ($Bytes -ge 1GB) { return '{0:N1} GB' -f ($Bytes / 1GB) }
     return '{0:N1} MB' -f ($Bytes / 1MB)
+}
+
+function Format-Span {
+    param([double]$Seconds)
+    if ($Seconds -lt 60) { return 'less than 1 min' }
+    if ($Seconds -lt 90) { return 'about 1 min' }
+    $minutes = [int][math]::Round($Seconds / 60)
+    if ($minutes -lt 60) { return "about $minutes min" }
+    return ('about {0} h {1} min' -f [int][math]::Floor($minutes / 60), ($minutes % 60))
+}
+
+# Speed over the last few progress lines, so the time left follows what the drive is doing now.
+function Get-RecentSpeed {
+    param([object[]]$Samples)
+    if ($Samples.Count -lt 2) { return 0 }
+    $first = $Samples[0]; $last = $Samples[$Samples.Count - 1]
+    $seconds = ($last.Time - $first.Time).TotalSeconds
+    if ($seconds -le 0) { return 0 }
+    return [math]::Max(0, ($last.Bytes - $first.Bytes) / $seconds)
+}
+
+function Write-ProgressLine {
+    param([string]$Verb, [string]$Name, [double]$DoneBytes, [double]$TotalBytes, [double]$Speed, [int]$FilesLeft)
+    $percent = 0
+    if ($TotalBytes -gt 0) { $percent = [math]::Min(100, [math]::Floor(100 * $DoneBytes / $TotalBytes)) }
+    $left = 'time left: working it out'
+    if ($Speed -gt 0) {
+        $seconds = [math]::Max(0, ($TotalBytes - $DoneBytes) / $Speed)
+        $left = '{0} left, done near {1:h:mm tt}' -f (Format-Span $seconds), (Get-Date).AddSeconds($seconds)
+    }
+    $filesText = "$FilesLeft files left"
+    if ($FilesLeft -eq 1) { $filesText = '1 file left' }
+    Write-Step ('{0:h:mm tt}  {1}: {2} | {3} of {4} ({5}%) | {6:N0} MB/s | {7} | {8}' -f (Get-Date), $Verb, $Name,
+        (Format-Size $DoneBytes), (Format-Size $TotalBytes), $percent, ($Speed / 1MB), $filesText, $left)
+}
+
+# A file is done when the destination has the same size and the same time stamp (robocopy sets the time last).
+function Test-FileCopied {
+    param($SourceFile, [string]$Target)
+    if (-not (Test-Path -LiteralPath $Target)) { return $false }
+    $item = Get-Item -LiteralPath $Target -Force
+    if ($item.Length -ne $SourceFile.Length) { return $false }
+    return ([math]::Abs(($item.LastWriteTimeUtc - $SourceFile.LastWriteTimeUtc).TotalSeconds) -le 2)
+}
+
+function Get-Md5WithProgress {
+    param([string]$Path, [string]$Name, [double]$DoneBefore, [double]$TotalBytes, [int]$FilesLeft)
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 4MB, [System.IO.FileOptions]::SequentialScan)
+    try {
+        $buffer = New-Object byte[] (4MB)
+        $done = [double]0
+        while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            [void]$md5.TransformBlock($buffer, 0, $read, $null, 0)
+            $done += $read
+            if (((Get-Date) - $script:HashTick).TotalSeconds -ge $ProgressSeconds) {
+                $script:HashTick = Get-Date
+                $script:HashSamples = @($script:HashSamples + [pscustomobject]@{ Time = (Get-Date); Bytes = ($DoneBefore + $done) } | Select-Object -Last 6)
+                Write-ProgressLine 'Checking' $Name ($DoneBefore + $done) $TotalBytes (Get-RecentSpeed $script:HashSamples) $FilesLeft
+            }
+        }
+        [void]$md5.TransformFinalBlock($buffer, 0, 0)
+        return ([System.BitConverter]::ToString($md5.Hash) -replace '-', '')
+    } finally { $stream.Dispose(); $md5.Dispose() }
 }
 
 function Wait-ForEnter {
@@ -134,20 +203,24 @@ function Get-ImageManagerFolders {
     return $found
 }
 
-function Get-SavedSource {
+function Get-SavedValue {
+    param([string]$Name)
     if (Test-Path -LiteralPath $ConfigFile) {
-        try { return [string]((Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json).Source) } catch { }
+        try { return [string]((Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json).$Name) } catch { }
     }
     return ''
 }
+
+function Get-SavedSource { return (Get-SavedValue 'Source') }
 
 function Save-Source {
     param([string]$Path)
     try {
         if (-not (Test-Path -LiteralPath $ConfigFolder)) { New-Item -ItemType Directory -Path $ConfigFolder -Force -ErrorAction Stop | Out-Null }
-        [pscustomobject]@{ Source = $Path; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
+        $label = Get-SavedValue 'Label'
+        [pscustomobject]@{ Source = $Path; Label = $label; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
             Set-Content -LiteralPath $ConfigFile -Encoding UTF8 -ErrorAction Stop
-    } catch { Write-Step "The backup folder could not be saved for next time ($($_.Exception.Message))." 'Yellow' }
+    } catch { Write-Step "The source could not be saved for next time ($($_.Exception.Message))." 'Yellow' }
 }
 
 function Select-Source {
@@ -155,11 +228,11 @@ function Select-Source {
     if ($Source) { if ($Source -ne $saved) { $script:SourceToSave = $Source }; return $Source }
     if ($saved) {
         if ($Yes) { return $saved }
-        Write-Host "Saved backup folder: $saved"
+        Write-Host "Saved source (backup folder): $saved"
         $answer = Read-Host 'Press Enter to use it, or type C to change it'
         if ($answer -notmatch '^(c|change)$') { return $saved }
     } elseif ($Yes) {
-        Stop-Tool 'No backup folder is saved for this machine. Run the tool once without -Yes, or pass -Source.'
+        Stop-Tool 'No source (backup folder) is saved for this machine. Run the tool once without -Yes, or pass -Source.'
     }
     $choices = @(Get-ImageManagerFolders)
     if ($choices.Count -gt 0) {
@@ -168,11 +241,11 @@ function Select-Source {
         for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host ("  {0}. {1}" -f ($i + 1), $choices[$i]) }
     }
     Write-Host ''
-    $typed = (Read-Host 'Type a number from the list, or the full path of the backup folder').Trim().Trim('"')
+    $typed = (Read-Host 'Source: type a number from the list, or the full path of the backup folder').Trim().Trim('"')
     $picked = $typed
     $number = 0
     if ([int]::TryParse($typed, [ref]$number) -and $number -ge 1 -and $number -le $choices.Count) { $picked = $choices[$number - 1] }
-    if (-not $picked -or $picked -match '^\d+$') { Stop-Tool 'No backup folder was chosen.' }
+    if (-not $picked -or $picked -match '^\d+$') { Stop-Tool 'No source (backup folder) was chosen.' }
     $script:SourceToSave = $picked
     return $picked
 }
@@ -228,7 +301,11 @@ try {
 Write-Host ''
 Write-Host '  =================================================================' -ForegroundColor Cyan
 Write-Host '                     SUPERIOR NETWORKS LLC                        ' -ForegroundColor White
-Write-Host "             Year-End Backup Copy - Toolkit v$ScriptVersion              " -ForegroundColor Cyan
+$machineLabel = Get-SavedValue 'Label'
+$bannerName = 'Year-End Backup Copy'
+if ($machineLabel) { $bannerName = "$machineLabel - Year-End Backup Copy" }
+$bannerText = "$bannerName - Toolkit v$ScriptVersion"
+Write-Host ((' ' * [math]::Max(2, [int]((69 - $bannerText.Length) / 2))) + $bannerText) -ForegroundColor Cyan
 Write-Host '  =================================================================' -ForegroundColor Cyan
 Write-Host ''
 Write-Host '  Copies the server backups to a USB drive, then checks the copy.'
@@ -237,15 +314,15 @@ Write-Host ''
 
 $Source = Select-Source
 Write-Step "Year-end backup copy $Year (v$ScriptVersion) on $env:COMPUTERNAME as $env:USERNAME" 'Cyan'
-Write-Step "Backup folder: $Source"
+Write-Step "Source (backup folder): $Source"
 
 # 1. Source
-if (-not (Test-Path -LiteralPath $Source)) { Stop-Tool "The backup folder $Source cannot be opened from this machine with this account." }
-try { $sourceFiles = Get-SourceFiles -Root $Source } catch { Stop-Tool "The backup folder could not be read: $($_.Exception.Message)" }
-if ($sourceFiles.Count -eq 0) { Stop-Tool 'The backup folder is empty.' }
+if (-not (Test-Path -LiteralPath $Source)) { Stop-Tool "The source $Source cannot be opened from this machine with this account." }
+try { $sourceFiles = Get-SourceFiles -Root $Source } catch { Stop-Tool "The source could not be read: $($_.Exception.Message)" }
+if ($sourceFiles.Count -eq 0) { Stop-Tool 'The source (backup folder) is empty.' }
 $sourceBytes = ($sourceFiles | Measure-Object Length -Sum).Sum
 $newest = ($sourceFiles | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
-Write-Step ("Found {0} files, {1}. Newest file: {2:yyyy-MM-dd h:mm tt}." -f $sourceFiles.Count, (Format-Size $sourceBytes), $newest)
+Write-Step ("Source holds {0} files, {1}. Newest file: {2:yyyy-MM-dd h:mm tt}." -f $sourceFiles.Count, (Format-Size $sourceBytes), $newest)
 if ($script:SourceToSave) { Save-Source $script:SourceToSave }
 if ($newest -lt (Get-Date).AddDays(-3)) { Write-Step 'WARNING: the newest backup file is more than 3 days old. Tell Superior Networks. The copy can still be made.' 'Yellow' }
 
@@ -268,14 +345,14 @@ if ($DriveLetter) {
     if (@($usbDrives | Where-Object { $_.Letter -eq $DriveLetter }).Count -eq 0) { Stop-Tool "Drive ${DriveLetter}: is not one of the USB drives." }
 }
 if ("${DriveLetter}:" -eq $env:SystemDrive) { Stop-Tool 'That is the Windows drive, not the USB drive.' }
-if ($Source -match "^${DriveLetter}:") { Stop-Tool 'The backup folder is on that same drive. Pick a different USB drive.' }
+if ($Source -match "^${DriveLetter}:") { Stop-Tool 'The source is on that same drive. Pick a different USB drive.' }
 $drive = New-Object System.IO.DriveInfo("${DriveLetter}:\")
 if (@('NTFS', 'exFAT', 'ReFS') -notcontains $drive.DriveFormat) { Stop-Tool "Drive ${DriveLetter}: is formatted $($drive.DriveFormat). It must be NTFS or exFAT to hold large backup files." }
 
 $destRoot = "${DriveLetter}:\YearEnd-Backup-$Year"
 $dest     = Join-Path $destRoot (Split-Path $Source -Leaf)
-Write-Step ("USB drive: {0}:  '{1}'  {2}  {3} free of {4}" -f $DriveLetter, $drive.VolumeLabel, $drive.DriveFormat, (Format-Size $drive.AvailableFreeSpace), (Format-Size $drive.TotalSize))
-Write-Step "Copy goes to: $dest"
+Write-Step ("Destination (USB drive): {0}:  '{1}'  {2}  {3} free of {4}" -f $DriveLetter, $drive.VolumeLabel, $drive.DriveFormat, (Format-Size $drive.AvailableFreeSpace), (Format-Size $drive.TotalSize))
+Write-Step "Destination folder: $dest"
 
 # 3. Space (files already on the USB drive with the same size do not need space)
 $prefix = $Source.TrimEnd('\').Length + 1
@@ -286,26 +363,73 @@ foreach ($file in $sourceFiles) {
     if (Test-Path -LiteralPath $target) { $have = (Get-Item -LiteralPath $target -Force).Length }
     if ($have -ne $file.Length) { $needBytes += $file.Length; if ($have -gt 0) { $needBytes -= $have } }
 }
-Write-Step ("Still to copy: {0}. Free on the USB drive: {1}." -f (Format-Size $needBytes), (Format-Size $drive.AvailableFreeSpace))
+Write-Step ("Still to copy: {0}. Free on the destination: {1}." -f (Format-Size $needBytes), (Format-Size $drive.AvailableFreeSpace))
 if (($needBytes + $SpareBytes) -gt $drive.AvailableFreeSpace) {
     Stop-Tool ("The USB drive is too small. It needs {0} free and has {1}. Use a bigger or empty drive." -f (Format-Size ($needBytes + $SpareBytes)), (Format-Size $drive.AvailableFreeSpace))
 }
 if ($CheckOnly) { Write-Step 'Check only: everything looks ready. Nothing was copied.' 'Green'; exit 0 }
 
 if (-not $Yes) {
-    $answer = Read-Host "Start the copy to ${DriveLetter}: now? Type Y and press Enter"
+    $answer = Read-Host "Start the copy from the source to ${DriveLetter}: now? Type Y and press Enter"
     if ($answer -notmatch '^(y|yes)$') { Stop-Tool 'You did not type Y, so nothing was copied.' }
 }
 
-# 4. Copy
+# 4. Copy (robocopy, unbuffered, one file at a time: the fastest safe way to put big files on one USB drive)
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 $script:LogFiles += (Join-Path $destRoot 'copy-log.txt')
-Write-Step 'Copy started. This can take several hours. Leave this window open.' 'Cyan'
+if ($ProgressSeconds -lt 1) { $ProgressSeconds = 60 }
+$copyList = @()
+foreach ($file in $sourceFiles) {
+    $target = Join-Path $dest $file.FullName.Substring($prefix)
+    if (-not (Test-FileCopied $file $target)) { $copyList += [pscustomobject]@{ File = $file; Target = $target; Name = $file.Name; Done = $false } }
+}
+$copyBytes = [double](($copyList | ForEach-Object { $_.File.Length } | Measure-Object -Sum).Sum)
+Write-Step ("Copy started: {0} files, {1}. Leave this window open. A progress line shows every {2} seconds." -f $copyList.Count, (Format-Size $copyBytes), $ProgressSeconds) 'Cyan'
 $started = Get-Date
-$roboArgs = @($Source, $dest, '/E', '/J', '/COPY:DAT', '/DCOPY:DAT', '/R:3', '/W:15', '/NP', '/NDL', '/TEE', "/LOG+:$(Join-Path $destRoot 'robocopy-log.txt')", '/XF') + $SkipFiles
-& robocopy.exe @roboArgs
-$roboCode = $LASTEXITCODE
-Write-Step ("Robocopy finished with code {0} after {1:N1} hours." -f $roboCode, ((Get-Date) - $started).TotalHours)
+$roboLog = Join-Path $destRoot 'robocopy-log.txt'
+$roboArgs = @("`"$($Source.TrimEnd('\'))`"", "`"$dest`"", '/E', '/J', '/FFT', '/COPY:DAT', '/DCOPY:DAT', '/R:3', '/W:15', '/NP', '/NDL', "/LOG+:`"$roboLog`"", '/XF') + $SkipFiles
+$startInfo = New-Object System.Diagnostics.ProcessStartInfo
+$startInfo.FileName = 'robocopy.exe'
+$startInfo.Arguments = $roboArgs -join ' '
+$startInfo.UseShellExecute = $false
+$startInfo.RedirectStandardOutput = $true
+$robo = [System.Diagnostics.Process]::Start($startInfo)
+$robo.StandardOutput.ReadToEndAsync() | Out-Null
+$samples = @([pscustomobject]@{ Time = $started; Bytes = [double]0 })
+$quietTicks = 0
+try {
+    while (-not $robo.WaitForExit($ProgressSeconds * 1000)) {
+        $finishedBytes = [double]0; $current = $null
+        foreach ($entry in $copyList) {
+            if (-not $entry.Done) { $entry.Done = Test-FileCopied $entry.File $entry.Target }
+            if ($entry.Done) { $finishedBytes += $entry.File.Length }
+            elseif (-not $current -and (Test-Path -LiteralPath $entry.Target)) { $current = $entry }
+        }
+        # Bytes robocopy has written so far (exact, even while one huge file is in work).
+        $written = [double]-1
+        try { $written = [double](Get-CimInstance Win32_Process -Filter "ProcessId=$($robo.Id)" -ErrorAction Stop).WriteTransferCount } catch { }
+        $doneBytes = $finishedBytes
+        if ($written -gt $doneBytes) { $doneBytes = [math]::Min($written, $copyBytes) }
+        $last = $samples[$samples.Count - 1]
+        if ($doneBytes -le $last.Bytes) { $quietTicks++ } else { $quietTicks = 0 }
+        $samples = @($samples + [pscustomobject]@{ Time = (Get-Date); Bytes = $doneBytes } | Select-Object -Last 6)
+        $name = 'getting the next file'
+        if ($current) { $name = $current.Name }
+        $filesLeft = @($copyList | Where-Object { -not $_.Done }).Count
+        Write-ProgressLine 'Copying' $name $doneBytes $copyBytes (Get-RecentSpeed $samples) $filesLeft
+        if ($quietTicks -ge 5 -and ($quietTicks % 5) -eq 0) {
+            Write-Step ("  No data has moved for {0}. The tool keeps trying. If this goes on, check the USB cable and the network." -f (Format-Span ($quietTicks * $ProgressSeconds))) 'Yellow'
+        }
+    }
+} finally {
+    if (-not $robo.HasExited) { try { $robo.Kill() } catch { } }
+}
+$robo.WaitForExit()
+$roboCode = $robo.ExitCode
+$elapsed = ((Get-Date) - $started).TotalSeconds
+$averageSpeed = 0
+if ($elapsed -gt 0) { $averageSpeed = $copyBytes / $elapsed / 1MB }
+Write-Step ("Copy finished with robocopy code {0} after {1} (average {2:N0} MB/s). Full list: {3}" -f $roboCode, (Format-Span $elapsed), $averageSpeed, $roboLog)
 $failed = $roboCode -ge 8
 
 # 5. Check sizes
@@ -329,15 +453,27 @@ Write-Step ("Size check: {0} of {1} files match." -f $sizeGood, $rows.Count)
 $md5Bad = 0; $md5Good = 0
 if (-not $SkipHash -and -not $failed) {
     $md5Files = @(Get-ChildItem -LiteralPath $dest -Recurse -Filter '*.md5' -Force | Where-Object { -not $_.PSIsContainer })
-    Write-Step "MD5 check of $($md5Files.Count) files. A big file can take 1 to 2 hours." 'Cyan'
     $destPrefix = $dest.TrimEnd('\').Length + 1
+    $checkList = @()
     foreach ($md5File in $md5Files) {
         $dataFile = $md5File.FullName.Substring(0, $md5File.FullName.Length - 4)
         if (-not (Test-Path -LiteralPath $dataFile)) { continue }
         $text = [string](Get-Content -LiteralPath $md5File.FullName -Raw -ErrorAction SilentlyContinue)
         if ($text -notmatch '(?i)\b([0-9a-f]{32})\b') { continue }
-        $expected = $Matches[1].ToUpper()
-        $actual = (Get-FileHash -LiteralPath $dataFile -Algorithm MD5).Hash.ToUpper()
+        $checkList += [pscustomobject]@{ Path = $dataFile; Expected = $Matches[1].ToUpper(); Length = [double](Get-Item -LiteralPath $dataFile -Force).Length }
+    }
+    $checkBytes = [double](($checkList | Measure-Object Length -Sum).Sum)
+    Write-Step ("MD5 check started: {0} files, {1}, read back from the destination. A progress line shows every {2} seconds." -f $checkList.Count, (Format-Size $checkBytes), $ProgressSeconds) 'Cyan'
+    $script:HashTick = Get-Date
+    $script:HashSamples = @([pscustomobject]@{ Time = (Get-Date); Bytes = [double]0 })
+    $checkedBytes = [double]0
+    for ($i = 0; $i -lt $checkList.Count; $i++) {
+        $dataFile = $checkList[$i].Path
+        $expected = $checkList[$i].Expected
+        $actual = 'COULD NOT READ'
+        try { $actual = (Get-Md5WithProgress $dataFile (Split-Path $dataFile -Leaf) $checkedBytes $checkBytes ($checkList.Count - $i)).ToUpper() }
+        catch { Write-Step "  Could not read $dataFile ($($_.Exception.Message))" 'Red' }
+        $checkedBytes += $checkList[$i].Length
         $rel = $dataFile.Substring($destPrefix)
         $row = $rows | Where-Object { $_.File -eq $rel } | Select-Object -First 1
         if ($actual -eq $expected) { $md5Good++; if ($row) { $row.Md5Check = 'OK' } }
@@ -356,7 +492,8 @@ if ($SkipHash) { $md5Line = 'skipped' }
 $readme = @"
 Year-end backup copy $Year
 Made: $(Get-Date -Format 'yyyy-MM-dd h:mm tt') on $env:COMPUTERNAME by $env:USERNAME
-Copied from: $Source
+Source: $Source
+Destination: $dest
 Files: $($rows.Count)   Size: $(Format-Size (($rows | Measure-Object Bytes -Sum).Sum))
 Size check: $sizeGood of $($rows.Count) match
 MD5 check: $md5Line

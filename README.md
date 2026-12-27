@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.23.0
+**Version:** 3.24.0
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -24,7 +24,7 @@ The **IT Troubleshooting Toolkit** is a comprehensive PowerShell-based solution 
 - **Service Management** - Control ImageManager service (start/stop/restart/status)
 - **StorageCraft Log Browsing** - Built-in log library and pager for StorageCraft SPX and ImageManager logs
 - **System Checkup Report** - Read-only health and security report (updates, performance, apps, event errors, cyber risks), saved to C:\ITTools\Reports (menu option 6)
-- **Year-End Backup Copy** - Copies the backup folder to a USB drive for the yearly offline copy, checks sizes and MD5s, and can remind you every Dec 31 (menu option 10)
+- **Year-End Backup Copy** - Copies the backup folder (source) to a USB drive (destination) for the yearly offline copy, shows progress every 60 seconds, checks sizes and MD5s, and can remind you every Dec 31 (menu option 10)
 - **Project Planner** - Scans a file share and builds an offline migration planning report (sizes, problem names, folder tree, optional MRPeasy link check)
 - **Automated Deployment** - One-command installation and auto-update system
 - **Comprehensive Logging** - Track all operations with detailed audit trails
@@ -107,7 +107,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.23.0
+IT Troubleshooting Toolkit - v3.24.0
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -123,7 +123,7 @@ Project Tools:
   7. Project Planner (share scan and migration report)
 
 Backup Tools:
-  10. Year-End Backup Copy (backups to a USB drive, checked)
+  10. Year-End Backup Copy (backups to a USB drive)
 
 Remote Support:
   8. Claude Temporary Access (SSH, removed automatically)
@@ -143,7 +143,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.23.0
+macOS Troubleshooter Terminal - Toolkit v3.24.0
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -161,7 +161,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.23.0
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.24.0
 ```
 
 ### Help Guide (Option H)
@@ -210,7 +210,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.23.0
+ConnectWise RMM Troubleshooter - Toolkit v3.24.0
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -303,7 +303,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.23.0
+HP M404dn Printer Troubleshooter - Toolkit v3.24.0
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -354,7 +354,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.23.0
+StorageCraft Troubleshooter - Toolkit v3.24.0
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -1070,6 +1070,15 @@ For support, feature requests, or bug reports:
 ---
 
 ## Change Log
+
+### Version 3.24.0 (2026-12-27) - YEAR-END COPY PROGRESS
+
+- **Year-End Backup Copy** now calls the two ends **Source** (the backup folder) and **Destination** (the USB drive).
+- While it copies, a line shows every 60 seconds: the file in work, how much is done, the speed, how many files are left and the time left. The time left follows the speed of the last few minutes. The MD5 check shows the same line.
+- The copy stays on robocopy with unbuffered I/O (`/J`), one file at a time, which Microsoft recommends for large files. `/FFT` was added so a second run does not copy files again on an exFAT drive.
+- A machine can show its own name on menu option 10 and in the tool's banner: add `"Label": "NAME"` to `C:\ITTools\Config\year_end_backup_copy.json` on that machine. The name is never stored in the toolkit.
+- New switch `-ProgressSeconds` (default 60).
+- **Files Updated**: `year_end_backup_copy.ps1`, `launch_menu.ps1`, `README.md`.
 
 ### Version 3.23.0 (2026-12-24) - YEAR-END BACKUP COPY
 
