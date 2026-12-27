@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.23.0
+Version: 3.24.0
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -120,6 +120,7 @@ Change Log:
 2026-12-22 v3.22.1 - System Checkup: no longer stops on servers without BitLocker; user temp folders are now counted.
 2026-12-22 v3.22.2 - System Checkup: temp file step is fast and limited to 90 seconds; report saved before it.
 2026-12-24 v3.23.0 - Added Year-End Backup Copy as menu option 10 (backup folder to a USB drive, checked, with a Dec 31 reminder).
+2026-12-27 v3.24.0 - Year-End Backup Copy: Source and Destination labels, progress every 60 seconds, and a machine label on menu option 10 read from the local config file.
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -240,7 +241,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.23.0"
+    $scriptVersion = "3.24.0"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -270,7 +271,16 @@ function Show-Menu {
     Write-Host "    7. Project Planner (share scan and migration report)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Backup Tools:" -ForegroundColor White
-    Write-Host "    10. Year-End Backup Copy (backups to a USB drive, checked)" -ForegroundColor Cyan
+    # A label saved on this machine only (never in the toolkit itself) goes in front of the name.
+    $yearEndName = "Year-End Backup Copy (backups to a USB drive)"
+    try {
+        $yearEndConfig = 'C:\ITTools\Config\year_end_backup_copy.json'
+        if (Test-Path -LiteralPath $yearEndConfig) {
+            $yearEndLabel = [string]((Get-Content -LiteralPath $yearEndConfig -Raw | ConvertFrom-Json).Label)
+            if ($yearEndLabel) { $yearEndName = "$yearEndLabel - $yearEndName" }
+        }
+    } catch { }
+    Write-Host "    10. $yearEndName" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Remote Support:" -ForegroundColor White
     Write-Host "    8. Claude Temporary Access (SSH, removed automatically)" -ForegroundColor Cyan
@@ -974,7 +984,7 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.23.0"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.24.0"
 
 # Main menu loop
 do {
