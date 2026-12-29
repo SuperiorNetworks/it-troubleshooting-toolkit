@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.24.0
+Version: 3.25.0
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -121,6 +121,7 @@ Change Log:
 2026-12-22 v3.22.2 - System Checkup: temp file step is fast and limited to 90 seconds; report saved before it.
 2026-12-24 v3.23.0 - Added Year-End Backup Copy as menu option 10 (backup folder to a USB drive, checked, with a Dec 31 reminder).
 2026-12-27 v3.24.0 - Year-End Backup Copy: Source and Destination labels, progress every 60 seconds, and a machine label on menu option 10 read from the local config file.
+2026-12-28 v3.25.0 - Added Send PC Diagnostics as menu option 11 (read-only PC report uploaded to Superior Networks for one open ticket).
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -241,7 +242,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.24.0"
+    $scriptVersion = "3.25.0"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -284,6 +285,7 @@ function Show-Menu {
     Write-Host ""
     Write-Host "  Remote Support:" -ForegroundColor White
     Write-Host "    8. Claude Temporary Access (SSH, removed automatically)" -ForegroundColor Cyan
+    Write-Host "    11. Send PC Diagnostics (read-only report for an open ticket)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Windows/Office Activation:" -ForegroundColor White
     Write-Host "    9. Run MassGrave Activation Scripts (MAS)" -ForegroundColor Magenta
@@ -780,6 +782,32 @@ function Run-YearEndBackupCopy {
     }
 }
 
+function Run-SendPcDiagnostics {
+    Write-Host "`n=== Send PC Diagnostics ===" -ForegroundColor Cyan
+
+    $scriptPath = Join-Path $installPath "send_pc_diagnostics.ps1"
+
+    if (-not (Test-Path $scriptPath)) {
+        Write-Host "`nError: Send PC Diagnostics not found!" -ForegroundColor Red
+        Write-Host "Please use Option 1 to download and install first." -ForegroundColor Yellow
+        Write-AuditLog -action "Send PC Diagnostics" -level "ERROR" -errorMessage "Script not found: $scriptPath"
+        Write-Host "`nPress any key to return to menu..."
+        $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+        return
+    }
+
+    Write-AuditLog -action "Send PC Diagnostics" -details "Launched send_pc_diagnostics.ps1"
+    try {
+        & $scriptPath
+        Write-AuditLog -action "Send PC Diagnostics" -details "Finished with exit code $LASTEXITCODE (0 sent, 1 not sent, 2 bad input)"
+    } catch {
+        Write-Host "`nThe check stopped early: $($_.Exception.Message)" -ForegroundColor Red
+        Write-AuditLog -action "Send PC Diagnostics" -level "ERROR" -errorMessage $_.Exception.Message
+    }
+    Write-Host "`nPress any key to return to menu..."
+    $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+}
+
 function Run-ProjectPlanner {
     Write-Host "`n=== Launching Project Planner ===" -ForegroundColor Cyan
 
@@ -984,12 +1012,12 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.24.0"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.25.0"
 
 # Main menu loop
 do {
     Show-Menu
-    Write-Host "  Select an option (1-10 or Q): " -NoNewline -ForegroundColor White
+    Write-Host "  Select an option (1-11 or Q): " -NoNewline -ForegroundColor White
     $choice = Read-Host
     
     switch ($choice.ToUpper()) {
@@ -1083,6 +1111,15 @@ do {
                 throw
             }
         }
+        '11' {
+            Write-AuditLog -action "Menu Selection" -details "Option 11: Send PC Diagnostics"
+            try {
+                Run-SendPcDiagnostics
+            } catch {
+                Write-AuditLog -action "Send PC Diagnostics" -level "ERROR" -errorMessage $_.Exception.Message
+                throw
+            }
+        }
         '9B' {
             Write-AuditLog -action "Menu Selection" -details "Option 9B: Run MassGrave Activation Scripts (DoH Fallback)"
             try {
@@ -1099,7 +1136,7 @@ do {
         }
         default {
             Write-AuditLog -action "Invalid Menu Selection" -level "WARN" -details "User entered: $choice"
-            Write-Host "`nInvalid selection. Please choose 1-10 or Q." -ForegroundColor Red
+            Write-Host "`nInvalid selection. Please choose 1-11 or Q." -ForegroundColor Red
             Start-Sleep -Seconds 2
         }
     }
