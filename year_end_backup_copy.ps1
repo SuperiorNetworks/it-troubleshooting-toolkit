@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.24.0
+Version: 3.26.0
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -15,6 +15,8 @@ Path: C:\ITTools\Scripts\year_end_backup_copy.ps1
 What This Script Does:
   - Remembers the backup folder for this machine once it has been read (asks the first time, offers ImageManager folders it finds)
   - Finds the USB drive (or uses -DriveLetter)
+  - If the backup folder is a network share that does not open, signs in to it (Windows asks for the
+    password; it is never saved)
   - Checks the backup folder can be read and the USB drive has enough free space
   - Copies with robocopy (unbuffered, one file at a time) into <USB>:\YearEnd-Backup-<year>\ (safe to run again, it resumes)
   - Shows progress every 60 seconds: file in work, amount done, speed, files left, time left
@@ -24,7 +26,8 @@ What This Script Does:
 
 Input:
   - C:\ITTools\Config\year_end_backup_copy.json   saved source (backup folder) for this machine, and an
-                                                   optional "Label" shown in the menu and the banner
+                                                   optional "Label" shown in the menu and the banner, and an optional
+                                                   "ShareUser" (user name for a network share; no password)
   - -Source        Backup folder (overrides and replaces the saved one)
   - -DriveLetter   USB drive letter, if the tool should not pick it
   - -Year          Year for the folder name (default: this year; in January, last year)
@@ -48,6 +51,7 @@ Dependencies:
 Change Log:
 2026-12-24 v3.23.0 - Initial release (Dwain Henderson Jr)
 2026-12-27 v3.24.0 - Source and Destination labels; live progress every 60 seconds (speed, files left, time left) for the copy and the MD5 check; optional machine label from the config file (Dwain Henderson Jr)
+2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -63,7 +67,7 @@ param(
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.24.0'
+$ScriptVersion = '3.26.0'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
@@ -218,7 +222,8 @@ function Save-Source {
     try {
         if (-not (Test-Path -LiteralPath $ConfigFolder)) { New-Item -ItemType Directory -Path $ConfigFolder -Force -ErrorAction Stop | Out-Null }
         $label = Get-SavedValue 'Label'
-        [pscustomobject]@{ Source = $Path; Label = $label; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
+        $shareUser = Get-SavedValue 'ShareUser'
+        [pscustomobject]@{ Source = $Path; Label = $label; ShareUser = $shareUser; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
             Set-Content -LiteralPath $ConfigFile -Encoding UTF8 -ErrorAction Stop
     } catch { Write-Step "The source could not be saved for next time ($($_.Exception.Message))." 'Yellow' }
 }
@@ -248,6 +253,19 @@ function Select-Source {
     if (-not $picked -or $picked -match '^\d+$') { Stop-Tool 'No source (backup folder) was chosen.' }
     $script:SourceToSave = $picked
     return $picked
+}
+
+# A network share may need its own sign-in. net.exe asks for the password, so it is never stored or logged.
+function Connect-Share {
+    param([string]$Path)
+    if ($Path -notmatch '^(\\\\[^\\]+\\[^\\]+)') { return }
+    $share = $Matches[1]
+    $user = Get-SavedValue 'ShareUser'
+    if (-not $user) { $user = (Read-Host "User name for $share (press Enter to skip)").Trim() }
+    if (-not $user) { return }
+    Write-Step "Signing in to $share as $user. Type the password when asked; nothing shows while you type."
+    & net.exe use $share "/user:$user" * /persistent:no
+    if ($LASTEXITCODE -ne 0) { Write-Step "The sign-in to $share did not work." 'Yellow' }
 }
 
 function Register-Reminder {
@@ -317,6 +335,7 @@ Write-Step "Year-end backup copy $Year (v$ScriptVersion) on $env:COMPUTERNAME as
 Write-Step "Source (backup folder): $Source"
 
 # 1. Source
+if (-not $Yes -and -not (Test-Path -LiteralPath $Source)) { Connect-Share $Source }
 if (-not (Test-Path -LiteralPath $Source)) { Stop-Tool "The source $Source cannot be opened from this machine with this account." }
 try { $sourceFiles = Get-SourceFiles -Root $Source } catch { Stop-Tool "The source could not be read: $($_.Exception.Message)" }
 if ($sourceFiles.Count -eq 0) { Stop-Tool 'The source (backup folder) is empty.' }

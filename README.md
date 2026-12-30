@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.24.0
+**Version:** 3.26.0
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -24,6 +24,7 @@ The **IT Troubleshooting Toolkit** is a comprehensive PowerShell-based solution 
 - **Service Management** - Control ImageManager service (start/stop/restart/status)
 - **StorageCraft Log Browsing** - Built-in log library and pager for StorageCraft SPX and ImageManager logs
 - **System Checkup Report** - Read-only health and security report (updates, performance, apps, event errors, cyber risks), saved to C:\ITTools\Reports (menu option 6)
+- **Send PC Diagnostics** - Runs a read-only PC check (Windows, printers, browsers, updates, recent errors) and uploads the report for one open support ticket; the ticket number and upload code are asked for, the code is typed hidden
 - **Year-End Backup Copy** - Copies the backup folder (source) to a USB drive (destination) for the yearly offline copy, shows progress every 60 seconds, checks sizes and MD5s, and can remind you every Dec 31 (menu option 10)
 - **Project Planner** - Scans a file share and builds an offline migration planning report (sizes, problem names, folder tree, optional MRPeasy link check)
 - **Automated Deployment** - One-command installation and auto-update system
@@ -107,7 +108,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.24.0
+IT Troubleshooting Toolkit - v3.26.0
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -127,6 +128,7 @@ Backup Tools:
 
 Remote Support:
   8. Claude Temporary Access (SSH, removed automatically)
+  11. Send PC Diagnostics (read-only report for an open ticket)
 
 Windows/Office Activation:
   9. Run MassGrave Activation Scripts (MAS)
@@ -143,7 +145,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.24.0
+macOS Troubleshooter Terminal - Toolkit v3.26.0
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -161,7 +163,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.24.0
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.26.0
 ```
 
 ### Help Guide (Option H)
@@ -210,7 +212,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.24.0
+ConnectWise RMM Troubleshooter - Toolkit v3.26.0
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -303,7 +305,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.24.0
+HP M404dn Printer Troubleshooter - Toolkit v3.26.0
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -354,7 +356,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.24.0
+StorageCraft Troubleshooter - Toolkit v3.26.0
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -768,6 +770,7 @@ C:\ITTools\
 │   ├── storagecraft_log_viewer.ps1
 │   ├── project_planner.ps1
 │   ├── year_end_backup_copy.ps1
+│   ├── send_pc_diagnostics.ps1
 │   ├── run_project_planner.cmd
 │   ├── ftp_troubleshooter_tool.ps1
 │   ├── ftp_sync_tool.ps1
@@ -1070,6 +1073,17 @@ For support, feature requests, or bug reports:
 ---
 
 ## Change Log
+
+### Version 3.26.0 (2026-12-30) - YEAR-END COPY SHARE SIGN-IN
+- Year-End Backup Copy signs in to a network share that does not open. The user name can be saved on the machine as `ShareUser` in `C:\ITTools\Config\year_end_backup_copy.json`; the password is typed each time and never saved.
+
+### Version 3.25.0 (2026-12-28) - SEND PC DIAGNOSTICS
+
+- **New tool, menu option 11: Send PC Diagnostics** (`send_pc_diagnostics.ps1`). It asks for the ConnectWise ticket number and the upload code (typed hidden), downloads the read-only PC check from `help.superiornetworks.biz/check-pc/`, runs it, and prints `Sent to Dwain. Thank you.` or the reason it was not sent.
+- The check only looks: Windows, network, printers, Chrome and Edge versions, updates, antivirus names and the last 24 hours of errors. It asks the drop whether the ticket is open before it collects, and changes nothing.
+- `-DryRun` builds the zip in Downloads and sends nothing.
+- Both bootstraps now require `send_pc_diagnostics.ps1`.
+- **Files Added**: `send_pc_diagnostics.ps1`. **Files Updated**: `launch_menu.ps1`, `bootstrap.ps1`, `bootstrap_ps4.ps1`, `README.md`, `snap-module.yaml`.
 
 ### Version 3.24.0 (2026-12-27) - YEAR-END COPY PROGRESS
 
