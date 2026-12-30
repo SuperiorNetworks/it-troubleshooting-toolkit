@@ -1074,6 +1074,9 @@ For support, feature requests, or bug reports:
 
 ## Change Log
 
+### Unreleased - YEAR-END COPY SHARE SIGN-IN
+- Year-End Backup Copy signs in to a network share that does not open. The user name can be saved on the machine as `ShareUser` in `C:\ITTools\Config\year_end_backup_copy.json`; the password is typed each time and never saved.
+
 ### Version 3.25.0 (2026-12-28) - SEND PC DIAGNOSTICS
 
 - **New tool, menu option 11: Send PC Diagnostics** (`send_pc_diagnostics.ps1`). It asks for the ConnectWise ticket number and the upload code (typed hidden), downloads the read-only PC check from `help.superiornetworks.biz/check-pc/`, runs it, and prints `Sent to Dwain. Thank you.` or the reason it was not sent.
