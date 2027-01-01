@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.26.2
+Version: 3.27.0
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -21,14 +21,19 @@ What This Script Does:
   - Copies with robocopy (unbuffered, one file at a time) into <USB>:\YearEnd-Backup-<year>\ (safe to run again, it resumes)
   - Shows progress every 60 seconds: file in work, amount done, speed, files left, time left
   - Checks every file arrived with the same size, then checks each MD5 the backup software saved
+  - Puts the restore programs on the USB drive (folder Recovery-Tools) while the backups copy, when this machine has
+    a saved ToolsUrl and the drive does not have them yet; checks each download
   - Signs out of the network share (ShareUser) as soon as the source is no longer needed
   - Writes a file list, a README and a log on the USB drive
+  - Shows a short certificate when the copy is good and every file passed the MD5 check
   - Can add a Windows task that opens this tool every Dec 31 at 9:00 AM
 
 Input:
   - C:\ITTools\Config\year_end_backup_copy.json   saved source (backup folder) for this machine, and an
                                                    optional "Label" shown in the menu and the banner, and an optional
-                                                   "ShareUser" (user name for a network share; no password)
+                                                   "ShareUser" (user name for a network share; no password), and an optional
+                                                   "ToolsUrl" (private web folder with the three Arcserve files;
+                                                   never shown or logged)
   - -Source        Backup folder (overrides and replaces the saved one)
   - -DriveLetter   USB drive letter, if the tool should not pick it
   - -Year          Year for the folder name (default: this year; in January, last year)
@@ -41,6 +46,7 @@ Input:
 
 Output:
   - <USB>:\YearEnd-Backup-<year>\<backup folder name>\   the copied backup files
+  - <USB>:\Recovery-Tools\   Arcserve installers and the Microsoft ADK offline files (about 6 GB)
   - <USB>:\YearEnd-Backup-<year>\file-list.csv, README.txt, copy-log.txt, robocopy-log.txt
   - C:\ITTools\Scripts\Logs\year_end_backup_copy.log
   - Exit code 0 = copy good, 1 = stopped before copying, 2 = copy or check failed
@@ -55,6 +61,7 @@ Change Log:
 2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
 2026-12-31 v3.26.1 - MD5 check finds the file for each X.md5 (X.spi / X.spf); never says GOOD when it checked 0 files (Dwain Henderson Jr)
 2027-01-01 v3.26.2 - Signs out of the network share when the tool is done with it, also when it stops early (Dwain Henderson Jr)
+2027-01-01 v3.27.0 - Shows a short certificate (drive record, what was checked) when a copy passes its MD5 check; puts the Recovery-Tools folder on the USB drive while the backups copy (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -70,7 +77,7 @@ param(
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.26.2'
+$ScriptVersion = '3.27.0'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
@@ -78,6 +85,19 @@ $LogFolder     = 'C:\ITTools\Scripts\Logs'
 $ImLogFolders  = @('C:\Program Files (x86)\StorageCraft\ImageManager\Logs', 'C:\Program Files\StorageCraft\ImageManager\Logs')
 $SkipFiles     = @('*.tmp')
 $SpareBytes    = 2GB
+$ToolsBytes    = 6GB
+# Restore programs for the USB drive. The Arcserve files come from this machine's saved ToolsUrl, the rest from Microsoft.
+$ToolFiles = @(
+    [pscustomobject]@{ Name = 'ShadowProtect_SPX-7.5.18-2_win64.msi'; Bytes = 69996544;   Sha256 = '85eccd385adafc462f1cfc78c3f32ba89956d68fde023596fb3923db08426cca' }
+    [pscustomobject]@{ Name = 'ReBuilder_Setup-1.1.14.exe';           Bytes = 176324400;  Sha256 = '70517017bda0f907a6268d62b63af3abb0899f4ea8bd4003d90c7d2b0200f3e4' }
+    [pscustomobject]@{ Name = 'SCRE-linux_x64-2.3.2.iso';             Bytes = 1853882368; Sha256 = 'a1d79d1f462b1500a052e1470c0a59d4ca7d046b3936df7cee1d0e1683f6fa13' }
+)
+$ToolLayouts = @(
+    [pscustomobject]@{ Folder = 'Windows-ADK-22H2\ADK';         Setup = 'adksetup.exe';      Url = 'https://download.microsoft.com/download/8cf6cfec-5fa8-44cb-b7cc-a024482729d6/adk/adksetup.exe' }
+    [pscustomobject]@{ Folder = 'Windows-ADK-22H2\WinPE-addon'; Setup = 'adkwinpesetup.exe'; Url = 'https://download.microsoft.com/download/17ac4263-5816-4f1b-8131-87c4d5a3331f/adkwinpeaddons/adkwinpesetup.exe' }
+)
+$script:ToolsJob = $null
+$script:ToolsState = ''
 $script:LogFiles = @()
 $script:SourceToSave = ''
 $script:SignedInToShare = $false
@@ -180,6 +200,148 @@ function Find-Md5DataFile {
     return $null
 }
 
+# ---------- restore programs on the USB drive ----------
+# Ready = every file is there and no earlier download was cut short (the marker file is removed only at the end).
+function Test-ToolsReady {
+    param([string]$Root)
+    if (-not (Test-Path -LiteralPath $Root)) { return $false }
+    if (Test-Path -LiteralPath (Join-Path $Root 'NOT-FINISHED.txt')) { return $false }
+    foreach ($tool in $ToolFiles) {
+        $path = Join-Path $Root $tool.Name
+        if (-not (Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path -Force).Length -ne $tool.Bytes) { return $false }
+    }
+    foreach ($layout in $ToolLayouts) { if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Root $layout.Folder) $layout.Setup))) { return $false } }
+    return $true
+}
+
+# Runs beside the copy. Each output line is shown in the window; the last one is DONE or FAILED.
+$ToolsWork = {
+    param([string]$Root, [string]$BaseUrl, [string]$FilesJson, [string]$LayoutsJson)
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # Errors never include the address: it is private.
+    function Get-WebFile {
+        param([string]$Url, [string]$Path, [string]$Name)
+        for ($try = 1; $try -le 3; $try++) {
+            $client = New-Object System.Net.WebClient
+            try { $client.DownloadFile($Url, $Path); return }
+            catch {
+                $why = 'no connection'
+                $inner = $_.Exception.GetBaseException()
+                if ($inner -is [System.Net.WebException] -and $inner.Response) { $why = 'web answer ' + [int]$inner.Response.StatusCode }
+                elseif ($inner -is [System.IO.IOException]) { $why = 'the download or the USB drive stopped' }
+                if ($try -eq 3) { throw "$Name could not be downloaded ($why)" }
+                Start-Sleep -Seconds 10
+            } finally { $client.Dispose() }
+        }
+    }
+    try {
+        New-Item -ItemType Directory -Path $Root -Force | Out-Null
+        $marker = Join-Path $Root 'NOT-FINISHED.txt'
+        Set-Content -LiteralPath $marker -Value 'The restore programs are still being downloaded, or the download was cut short. Run the year-end copy tool again.'
+        foreach ($tool in @($FilesJson | ConvertFrom-Json | ForEach-Object { $_ })) {
+            $path = Join-Path $Root $tool.Name
+            if ((Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $tool.Sha256) { "$($tool.Name) is already there and checks out."; continue }
+            Get-WebFile ($BaseUrl.TrimEnd('/') + '/' + $tool.Name) $path $tool.Name
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $tool.Sha256) { throw "$($tool.Name) arrived but is not the right file (SHA-256 does not match)" }
+            "$($tool.Name) saved and checked."
+        }
+        foreach ($layout in @($LayoutsJson | ConvertFrom-Json | ForEach-Object { $_ })) {
+            $setup = Join-Path $env:TEMP ('sn-' + $layout.Setup)
+            Get-WebFile $layout.Url $setup $layout.Setup
+            $sign = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$($layout.Setup) is not signed by Microsoft" }
+            # /layout only downloads the files. It installs nothing on this machine.
+            $run = Start-Process -FilePath $setup -ArgumentList "/quiet /layout `"$(Join-Path $Root $layout.Folder)`"" -PassThru -Wait
+            Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+            if ($run.ExitCode -ne 0) { throw "the Microsoft download for $($layout.Folder) ended with code $($run.ExitCode)" }
+            "$($layout.Folder) saved (Microsoft)."
+        }
+        Remove-Item -LiteralPath $marker -Force
+        'DONE'
+    } catch { "FAILED: $($_.Exception.Message)" }
+}
+
+function Start-Tools {
+    param([string]$Root, [string]$Url)
+    Write-Step 'Recovery tools: downloading to the USB drive (about 6 GB) while the backups copy.' 'Cyan'
+    $script:ToolsState = 'RUNNING'
+    $script:ToolsJob = Start-Job -ScriptBlock $ToolsWork -ArgumentList $Root, $Url, (ConvertTo-Json $ToolFiles), (ConvertTo-Json $ToolLayouts)
+}
+
+# Shows what the download has said since the last look.
+function Show-Tools {
+    if (-not $script:ToolsJob -or $script:ToolsState -ne 'RUNNING') { return }
+    $ended = $script:ToolsJob.State -ne 'Running'
+    foreach ($text in @(Receive-Job $script:ToolsJob -ErrorAction SilentlyContinue)) {
+        if ($text -eq 'DONE') { $script:ToolsState = 'READY'; Write-Step 'Recovery tools: all files are on the USB drive.' 'Green' }
+        elseif ($text -like 'FAILED*') { $script:ToolsState = 'FAILED'; Write-Step "Recovery tools $text. The backup copy goes on." 'Yellow' }
+        else { Write-Step "Recovery tools: $text" }
+    }
+    if ($ended -and $script:ToolsState -eq 'RUNNING') { $script:ToolsState = 'FAILED'; Write-Step 'Recovery tools FAILED: the download stopped. The backup copy goes on.' 'Yellow' }
+}
+
+function Wait-Tools {
+    $until = (Get-Date).AddHours(2)
+    while ($script:ToolsState -eq 'RUNNING' -and (Get-Date) -lt $until) {
+        [void](Wait-Job $script:ToolsJob -Timeout $ProgressSeconds)
+        Show-Tools
+        if ($script:ToolsState -eq 'RUNNING') { Write-Step ('{0:h:mm tt}  Recovery tools: still downloading. Leave this window open.' -f (Get-Date)) }
+    }
+    if ($script:ToolsState -eq 'RUNNING') { Stop-Job $script:ToolsJob; $script:ToolsState = 'FAILED'; Write-Step 'Recovery tools FAILED: not done after 2 more hours.' 'Yellow' }
+}
+
+# Drive size the way it is printed on the box (1 TB = 1,000,000,000,000 bytes).
+function Format-DriveSize {
+    param([double]$Bytes)
+    if ($Bytes -ge 0.95e12) { return '{0:0.#} TB' -f ($Bytes / 1e12) }
+    return '{0:N0} GB' -f ($Bytes / 1e9)
+}
+
+# Same headings and wording as the paper certificate. Uses only what this run already worked out.
+function Write-Certificate {
+    param([string]$DriveText, [double]$Bytes)
+    $line = '  ' + ('=' * 74)
+    $long = 'MMMM d, yyyy'
+    $title = "Year $Year"
+    if ($machineLabel) { $title = "$machineLabel - Year $Year" }
+    Write-Step ''
+    Write-Step $line 'Cyan'
+    foreach ($text in @('Certificate of Year-End Backup', $title)) { Write-Step ((' ' * [math]::Max(2, [int]((78 - $text.Length) / 2))) + $text) 'White' }
+    Write-Step $line 'Cyan'
+    Write-Step '  This certifies that the USB drive below holds the backup images listed here.'
+    Write-Step "  $md5Good images passed the file check, 0 failed. No test restore has been done yet."
+    Write-Step ''
+    Write-Step '  DRIVE RECORD' 'Cyan'
+    Write-Step "  Label          $driveLabel"
+    Write-Step "  Drive          $DriveText"
+    Write-Step "  Folder         $($dest.Substring(3))"
+    Write-Step ('  Holds          {0:N0} files, {1}' -f $sizeGood, (Format-Size $Bytes))
+    Write-Step ("  Newest file    {0:$long}, {0:h:mm tt} (when it was saved)" -f $newest)
+    Write-Step ''
+    Write-Step '  WHAT WAS CHECKED' 'Cyan'
+    Write-Step "  File check     $md5Good of $md5Good images passed (MD5)"
+    Write-Step "  Size check     $sizeGood of $($rows.Count) files match"
+    Write-Step ("  Finished       {0:$long}, {0:h:mm tt}" -f (Get-Date))
+    Write-Step '  Test restore   Not done yet. Only a test restore proves the files work.'
+    Write-Step ''
+    if ($script:ToolsState -eq 'READY') {
+        Write-Step '  IF YOU NEED SOMETHING BACK' 'Cyan'
+        Write-Step '  Recovery tools The folder Recovery-Tools on this USB drive holds the tools'
+        Write-Step '                 for recovery.'
+        Write-Step ''
+    } elseif ($script:ToolsState -eq 'FAILED') {
+        Write-Step '  IF YOU NEED SOMETHING BACK' 'Cyan'
+        Write-Step '  Recovery tools NOT complete on this drive. Run the tool again to finish them.' 'Yellow'
+        Write-Step ''
+    }
+    Write-Step '  Care: Keep it unplugged in a locked, dry place, preferably offsite.'
+    Write-Step '  Do not erase it.'
+    Write-Step ("  Issued by Superior Networks LLC, {0:$long}" -f (Get-Date))
+    Write-Step $line 'Cyan'
+}
+
 function Wait-ForEnter {
     if (-not $Yes) { [void](Read-Host 'Press Enter to continue') }
 }
@@ -249,7 +411,8 @@ function Save-Source {
         if (-not (Test-Path -LiteralPath $ConfigFolder)) { New-Item -ItemType Directory -Path $ConfigFolder -Force -ErrorAction Stop | Out-Null }
         $label = Get-SavedValue 'Label'
         $shareUser = Get-SavedValue 'ShareUser'
-        [pscustomobject]@{ Source = $Path; Label = $label; ShareUser = $shareUser; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
+        $toolsUrl = Get-SavedValue 'ToolsUrl'
+        [pscustomobject]@{ Source = $Path; Label = $label; ShareUser = $shareUser; ToolsUrl = $toolsUrl; Saved = (Get-Date -Format 's'); SavedBy = $env:USERNAME } | ConvertTo-Json |
             Set-Content -LiteralPath $ConfigFile -Encoding UTF8 -ErrorAction Stop
     } catch { Write-Step "The source could not be saved for next time ($($_.Exception.Message))." 'Yellow' }
 }
@@ -414,6 +577,12 @@ $dest     = Join-Path $destRoot (Split-Path $Source -Leaf)
 Write-Step ("Destination (USB drive): {0}:  '{1}'  {2}  {3} free of {4}" -f $DriveLetter, $drive.VolumeLabel, $drive.DriveFormat, (Format-Size $drive.AvailableFreeSpace), (Format-Size $drive.TotalSize))
 Write-Step "Destination folder: $dest"
 
+# Restore programs: on the drive already, to be downloaded, or not set up on this machine
+$toolsRoot = "${DriveLetter}:\Recovery-Tools"
+$toolsUrl = (Get-SavedValue 'ToolsUrl').Trim()
+if (Test-ToolsReady $toolsRoot) { $script:ToolsState = 'READY'; Write-Step "Recovery tools: already on the USB drive ($toolsRoot)." }
+elseif ($toolsUrl) { $script:ToolsState = 'NEEDED'; Write-Step "Recovery tools: not on the USB drive yet. They will be downloaded to $toolsRoot during the copy." }
+
 # 3. Space (files already on the USB drive with the same size do not need space)
 $prefix = $Source.TrimEnd('\').Length + 1
 $needBytes = 0
@@ -423,6 +592,7 @@ foreach ($file in $sourceFiles) {
     if (Test-Path -LiteralPath $target) { $have = (Get-Item -LiteralPath $target -Force).Length }
     if ($have -ne $file.Length) { $needBytes += $file.Length; if ($have -gt 0) { $needBytes -= $have } }
 }
+if ($script:ToolsState -eq 'NEEDED') { $needBytes += $ToolsBytes }
 Write-Step ("Still to copy: {0}. Free on the destination: {1}." -f (Format-Size $needBytes), (Format-Size $drive.AvailableFreeSpace))
 if (($needBytes + $SpareBytes) -gt $drive.AvailableFreeSpace) {
     Stop-Tool ("The USB drive is too small. It needs {0} free and has {1}. Use a bigger or empty drive." -f (Format-Size ($needBytes + $SpareBytes)), (Format-Size $drive.AvailableFreeSpace))
@@ -438,6 +608,7 @@ if (-not $Yes) {
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 $script:LogFiles += (Join-Path $destRoot 'copy-log.txt')
 if ($ProgressSeconds -lt 1) { $ProgressSeconds = 60 }
+if ($script:ToolsState -eq 'NEEDED') { Start-Tools $toolsRoot $toolsUrl }
 $copyList = @()
 foreach ($file in $sourceFiles) {
     $target = Join-Path $dest $file.FullName.Substring($prefix)
@@ -477,6 +648,7 @@ try {
         if ($current) { $name = $current.Name }
         $filesLeft = @($copyList | Where-Object { -not $_.Done }).Count
         Write-ProgressLine 'Copying' $name $doneBytes $copyBytes (Get-RecentSpeed $samples) $filesLeft
+        Show-Tools
         if ($quietTicks -ge 5 -and ($quietTicks % 5) -eq 0) {
             Write-Step ("  No data has moved for {0}. The tool keeps trying. If this goes on, check the USB cable and the network." -f (Format-Span ($quietTicks * $ProgressSeconds))) 'Yellow'
         }
@@ -536,6 +708,7 @@ if (-not $SkipHash -and -not $failed) {
         $dataFile = $checkList[$i].Path
         $expected = $checkList[$i].Expected
         $actual = 'COULD NOT READ'
+        Show-Tools
         try { $actual = (Get-Md5WithProgress $dataFile (Split-Path $dataFile -Leaf) $checkedBytes $checkBytes ($checkList.Count - $i)).ToUpper() }
         catch { Write-Step "  Could not read $dataFile ($($_.Exception.Message))" 'Red' }
         $checkedBytes += $checkList[$i].Length
@@ -592,8 +765,20 @@ if ($failed) {
     Wait-ForEnter
     exit 2
 }
+Show-Tools
+Wait-Tools
+$driveLabel = "Backup $Year-12-31"
+if ($machineLabel) { $driveLabel = "$machineLabel backup $Year-12-31" }
+# A certificate is only for a copy whose images were all read back and matched.
+if ($md5Good -gt 0 -and $md5NoMatch -eq 0) {
+    $driveName = [string]($usbDrives | Where-Object { $_.Letter -eq $DriveLetter } | Select-Object -First 1).Name
+    $driveText = (@($driveName, (Format-DriveSize $drive.TotalSize), $drive.DriveFormat) | Where-Object { $_ }) -join ', '
+    Write-Certificate $driveText (($rows | Where-Object { $_.SizeCheck -eq 'OK' } | Measure-Object Bytes -Sum).Sum)
+    Write-Step ''
+}
 Write-Step "RESULT: GOOD. The $Year year-end copy is on drive ${DriveLetter}:." 'Green'
-Write-Step "Next: eject the drive, unplug it, label it 'Backup $Year-12-31' and store it." 'Green'
+if ($script:ToolsState -eq 'FAILED') { Write-Step 'The backups are good, but the recovery tools are not complete. Start the tool again to finish them.' 'Yellow' }
+Write-Step "Next: eject the drive, unplug it, label it '$driveLabel' and store it." 'Green'
 if (-not $Yes -and -not (Test-Reminder)) {
     $answer = Read-Host 'Have Windows open this tool every Dec 31 at 9:00 AM? Type Y for yes, or press Enter to skip'
     if ($answer -match '^(y|yes)$') { [void](Register-Reminder) }
