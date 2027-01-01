@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.26.0
+Version: 3.26.1
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -52,6 +52,7 @@ Change Log:
 2026-12-24 v3.23.0 - Initial release (Dwain Henderson Jr)
 2026-12-27 v3.24.0 - Source and Destination labels; live progress every 60 seconds (speed, files left, time left) for the copy and the MD5 check; optional machine label from the config file (Dwain Henderson Jr)
 2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
+2026-12-31 v3.26.1 - MD5 check finds the file for each X.md5 (X.spi / X.spf); never says GOOD when it checked 0 files (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -67,7 +68,7 @@ param(
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.26.0'
+$ScriptVersion = '3.26.1'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
@@ -153,6 +154,26 @@ function Get-Md5WithProgress {
         [void]$md5.TransformFinalBlock($buffer, 0, 0)
         return ([System.BitConverter]::ToString($md5.Hash) -replace '-', '')
     } finally { $stream.Dispose(); $md5.Dispose() }
+}
+
+# Finds the file a .md5 belongs to. StorageCraft saves "X.md5" beside "X.spi" or "X.spf" (not "X"),
+# so look at the name written inside the .md5 first, then X, then any single X.* file.
+function Find-Md5DataFile {
+    param($Md5File, [string]$Text)
+    $dir = $Md5File.DirectoryName
+    $base = $Md5File.Name.Substring(0, $Md5File.Name.Length - 4)
+    if ($Text -match '(?m)^\s*[0-9a-fA-F]{32}\s+\*?([^\r\n]+?)\s*$') {
+        $leaf = ($Matches[1].Trim() -split '[\\/]')[-1]
+        if ($leaf) {
+            $candidate = Join-Path $dir $leaf
+            if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and ($candidate -notlike '*.md5')) { return $candidate }
+        }
+    }
+    $candidate = Join-Path $dir $base
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    $others = @(Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name.StartsWith($base + '.', [StringComparison]::OrdinalIgnoreCase) -and $_.Extension -ne '.md5' })
+    if ($others.Count -eq 1) { return $others[0].FullName }
+    return $null
 }
 
 function Wait-ForEnter {
@@ -469,16 +490,20 @@ $sizeGood = @($rows | Where-Object { $_.SizeCheck -eq 'OK' }).Count
 Write-Step ("Size check: {0} of {1} files match." -f $sizeGood, $rows.Count)
 
 # 6. Check MD5 against the .md5 files the backup software saved
-$md5Bad = 0; $md5Good = 0
+$md5Bad = 0; $md5Good = 0; $md5Found = 0; $md5NoMatch = 0; $md5NotRun = $false
 if (-not $SkipHash -and -not $failed) {
     $md5Files = @(Get-ChildItem -LiteralPath $dest -Recurse -Filter '*.md5' -Force | Where-Object { -not $_.PSIsContainer })
+    $md5Found = $md5Files.Count
     $destPrefix = $dest.TrimEnd('\').Length + 1
     $checkList = @()
     foreach ($md5File in $md5Files) {
-        $dataFile = $md5File.FullName.Substring(0, $md5File.FullName.Length - 4)
-        if (-not (Test-Path -LiteralPath $dataFile)) { continue }
         $text = [string](Get-Content -LiteralPath $md5File.FullName -Raw -ErrorAction SilentlyContinue)
-        if ($text -notmatch '(?i)\b([0-9a-f]{32})\b') { continue }
+        $dataFile = Find-Md5DataFile $md5File $text
+        if (-not $dataFile -or $text -notmatch '(?i)\b([0-9a-f]{32})\b') {
+            $md5NoMatch++
+            Write-Step "  No file to check for $($md5File.Name) (skipped)" 'Yellow'
+            continue
+        }
         $checkList += [pscustomobject]@{ Path = $dataFile; Expected = $Matches[1].ToUpper(); Length = [double](Get-Item -LiteralPath $dataFile -Force).Length }
     }
     $checkBytes = [double](($checkList | Measure-Object Length -Sum).Sum)
@@ -498,16 +523,25 @@ if (-not $SkipHash -and -not $failed) {
         if ($actual -eq $expected) { $md5Good++; if ($row) { $row.Md5Check = 'OK' } }
         else { $md5Bad++; if ($row) { $row.Md5Check = "FAILED expected $expected got $actual" }; Write-Step "  MD5 FAILED: $rel (expected $expected, got $actual)" 'Red' }
     }
-    Write-Step "MD5 check: $md5Good good, $md5Bad failed."
+    Write-Step "MD5 check: $md5Good good, $md5Bad failed, $md5NoMatch .md5 files with no file to check (of $md5Found .md5 files found)."
     if ($md5Bad -gt 0) { $failed = $true }
+    if (($md5Good + $md5Bad) -eq 0) {
+        # Never call a copy good when the MD5 check read nothing.
+        $md5NotRun = $true
+        $failed = $true
+        Write-Step "MD5 check read 0 files ($md5Found .md5 files found). The copy is NOT checked. If this folder has no .md5 files, run again with -SkipHash." 'Red'
+    }
 }
 
 # 7. File list and README on the USB drive
 $rows | Export-Csv -LiteralPath (Join-Path $destRoot 'file-list.csv') -NoTypeInformation -Encoding UTF8
 $result = 'GOOD'
 if ($failed) { $result = 'FAILED - do not rely on this copy' }
-$md5Line = "$md5Good good, $md5Bad failed"
+if ($md5NotRun) { $result = 'NOT VERIFIED - the MD5 check read 0 files; do not rely on this copy' }
+$md5Line = "$md5Good good, $md5Bad failed, $md5NoMatch .md5 files with no file to check"
 if ($SkipHash) { $md5Line = 'skipped' }
+elseif ($md5NotRun) { $md5Line = "0 files checked ($md5Found .md5 files found)" }
+elseif ($failed -and ($md5Good + $md5Bad) -eq 0) { $md5Line = 'not run (the size check failed)' }
 $readme = @"
 Year-end backup copy $Year
 Made: $(Get-Date -Format 'yyyy-MM-dd h:mm tt') on $env:COMPUTERNAME by $env:USERNAME
@@ -525,6 +559,12 @@ Tool: year_end_backup_copy.ps1 v$ScriptVersion (IT Troubleshooting Toolkit)
 Set-Content -LiteralPath (Join-Path $destRoot 'README.txt') -Value $readme -Encoding UTF8
 
 Write-Step ''
+if ($md5NotRun) {
+    Write-Step 'RESULT: NOT VERIFIED. The MD5 check read 0 files, so the copy is not checked.' 'Red'
+    Write-Step 'Send this window to Superior Networks.' 'Yellow'
+    Wait-ForEnter
+    exit 2
+}
 if ($failed) {
     Write-Step 'RESULT: FAILED. The copy is not complete or a file did not check out.' 'Red'
     Write-Step 'You can start the tool again. It picks up where it stopped. If it fails twice, send this window to Superior Networks.' 'Yellow'
