@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.26.2
+**Version:** 3.27.0
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -108,7 +108,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.26.2
+IT Troubleshooting Toolkit - v3.27.0
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -145,7 +145,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.26.2
+macOS Troubleshooter Terminal - Toolkit v3.27.0
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -163,7 +163,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.26.2
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.27.0
 ```
 
 ### Help Guide (Option H)
@@ -212,7 +212,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.26.2
+ConnectWise RMM Troubleshooter - Toolkit v3.27.0
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -305,7 +305,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.26.2
+HP M404dn Printer Troubleshooter - Toolkit v3.27.0
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -356,7 +356,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.26.2
+StorageCraft Troubleshooter - Toolkit v3.27.0
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -1074,7 +1074,7 @@ For support, feature requests, or bug reports:
 
 ## Change Log
 
-### Unreleased
+### Version 3.27.0 (2027-01-01) - YEAR-END CERTIFICATE AND RECOVERY TOOLS
 - Year-End Backup Copy shows a short certificate at the end of a good run, just above the RESULT line: drive record (label, drive, folder, files, newest file) and what was checked (MD5, sizes, date finished). It uses only what the run already worked out. It is not shown when the MD5 check was skipped, failed, or had a `.md5` file with no matching file. It also lands in `copy-log.txt` on the USB drive.
 - Year-End Backup Copy puts the restore programs on the USB drive, in `Recovery-Tools`, while the backups copy. It does this when the drive does not have them yet and the machine has a `ToolsUrl` in `C:\ITTools\Config\year_end_backup_copy.json` (a private web folder with the three Arcserve files; never shown, logged or stored in the toolkit). The Microsoft ADK and WinPE files come from Microsoft. Each Arcserve file is checked by SHA-256 and each Microsoft installer by signature. About 6 GB is added to the space check. A failed download does not fail the backup; running the tool again finishes it. Machines with no `ToolsUrl` work as before.
 

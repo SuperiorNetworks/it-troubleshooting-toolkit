@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.26.2
+Version: 3.27.0
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -61,7 +61,7 @@ Change Log:
 2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
 2026-12-31 v3.26.1 - MD5 check finds the file for each X.md5 (X.spi / X.spf); never says GOOD when it checked 0 files (Dwain Henderson Jr)
 2027-01-01 v3.26.2 - Signs out of the network share when the tool is done with it, also when it stops early (Dwain Henderson Jr)
-2027-01-01 Unreleased - Shows a short certificate (drive record, what was checked) when a copy passes its MD5 check; puts the Recovery-Tools folder on the USB drive while the backups copy (Dwain Henderson Jr)
+2027-01-01 v3.27.0 - Shows a short certificate (drive record, what was checked) when a copy passes its MD5 check; puts the Recovery-Tools folder on the USB drive while the backups copy (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -77,7 +77,7 @@ param(
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.26.2'
+$ScriptVersion = '3.27.0'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
