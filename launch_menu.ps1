@@ -4,7 +4,7 @@ IT Troubleshooting Toolkit - Interactive Launcher Menu
 
 .DESCRIPTION
 Name: launch_menu.ps1
-Version: 3.26.0
+Version: 3.26.1
 Purpose: Centralized launcher menu for IT troubleshooting tools and service management.
          Provides quick access to FTP file transfer tools and StorageCraft ImageManager service control.
 Path: /scripts/launch_menu.ps1
@@ -123,6 +123,7 @@ Change Log:
 2026-12-27 v3.24.0 - Year-End Backup Copy: Source and Destination labels, progress every 60 seconds, and a machine label on menu option 10 read from the local config file.
 2026-12-28 v3.25.0 - Added Send PC Diagnostics as menu option 11 (read-only PC report uploaded to Superior Networks for one open ticket).
 2026-12-30 v3.26.0 - Year-End Backup Copy signs in to a network share that does not open.
+2026-12-31 v3.26.1 - Year-End Backup Copy MD5 check now finds the files (X.md5 belongs to X.spi / X.spf) and never says GOOD when it checked 0 files.
 .RELEASE_NOTES
 v2.5.0:
 - Added comprehensive master audit logging system for troubleshooting
@@ -243,7 +244,7 @@ function Show-Menu {
     Clear-Host
     
     # Get version dynamically from script header
-    $scriptVersion = "3.26.0"
+    $scriptVersion = "3.26.1"
     $scriptPath = $PSCommandPath
     if (Test-Path $scriptPath) {
         $content = Get-Content $scriptPath -Raw
@@ -1013,7 +1014,7 @@ function Run-MassGraveActivation {
 }
 
 # Log script startup
-Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.26.0"
+Write-AuditLog -action "Script Started" -details "IT Troubleshooting Toolkit Launcher v3.26.1"
 
 # Main menu loop
 do {
