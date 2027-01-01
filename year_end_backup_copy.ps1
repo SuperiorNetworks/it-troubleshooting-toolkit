@@ -23,6 +23,7 @@ What This Script Does:
   - Checks every file arrived with the same size, then checks each MD5 the backup software saved
   - Signs out of the network share (ShareUser) as soon as the source is no longer needed
   - Writes a file list, a README and a log on the USB drive
+  - Shows a short certificate when the copy is good and every file passed the MD5 check
   - Can add a Windows task that opens this tool every Dec 31 at 9:00 AM
 
 Input:
@@ -55,6 +56,7 @@ Change Log:
 2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
 2026-12-31 v3.26.1 - MD5 check finds the file for each X.md5 (X.spi / X.spf); never says GOOD when it checked 0 files (Dwain Henderson Jr)
 2027-01-01 v3.26.2 - Signs out of the network share when the tool is done with it, also when it stops early (Dwain Henderson Jr)
+2027-01-01 Unreleased - Shows a short certificate (drive record, what was checked) when a copy passes its MD5 check (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -178,6 +180,46 @@ function Find-Md5DataFile {
     $others = @(Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name.StartsWith($base + '.', [StringComparison]::OrdinalIgnoreCase) -and $_.Extension -ne '.md5' })
     if ($others.Count -eq 1) { return $others[0].FullName }
     return $null
+}
+
+# Drive size the way it is printed on the box (1 TB = 1,000,000,000,000 bytes).
+function Format-DriveSize {
+    param([double]$Bytes)
+    if ($Bytes -ge 0.95e12) { return '{0:0.#} TB' -f ($Bytes / 1e12) }
+    return '{0:N0} GB' -f ($Bytes / 1e9)
+}
+
+# Same headings and wording as the paper certificate. Uses only what this run already worked out.
+function Write-Certificate {
+    param([string]$DriveText, [double]$Bytes)
+    $line = '  ' + ('=' * 74)
+    $long = 'MMMM d, yyyy'
+    $title = "Year $Year"
+    if ($machineLabel) { $title = "$machineLabel - Year $Year" }
+    Write-Step ''
+    Write-Step $line 'Cyan'
+    foreach ($text in @('Certificate of Year-End Backup', $title)) { Write-Step ((' ' * [math]::Max(2, [int]((78 - $text.Length) / 2))) + $text) 'White' }
+    Write-Step $line 'Cyan'
+    Write-Step '  This certifies that the USB drive below holds the backup images listed here.'
+    Write-Step "  $md5Good images passed the file check, 0 failed. No test restore has been done yet."
+    Write-Step ''
+    Write-Step '  DRIVE RECORD' 'Cyan'
+    Write-Step "  Label          $driveLabel"
+    Write-Step "  Drive          $DriveText"
+    Write-Step "  Folder         $($dest.Substring(3))"
+    Write-Step ('  Holds          {0:N0} files, {1}' -f $sizeGood, (Format-Size $Bytes))
+    Write-Step ("  Newest file    {0:$long}, {0:h:mm tt} (when it was saved)" -f $newest)
+    Write-Step ''
+    Write-Step '  WHAT WAS CHECKED' 'Cyan'
+    Write-Step "  File check     $md5Good of $md5Good images passed (MD5)"
+    Write-Step "  Size check     $sizeGood of $($rows.Count) files match"
+    Write-Step ("  Finished       {0:$long}, {0:h:mm tt}" -f (Get-Date))
+    Write-Step '  Test restore   Not done yet. Only a test restore proves the files work.'
+    Write-Step ''
+    Write-Step '  Care: Keep it unplugged in a locked, dry place, preferably offsite.'
+    Write-Step '  Do not erase it.'
+    Write-Step ("  Issued by Superior Networks LLC, {0:$long}" -f (Get-Date))
+    Write-Step $line 'Cyan'
 }
 
 function Wait-ForEnter {
@@ -592,8 +634,17 @@ if ($failed) {
     Wait-ForEnter
     exit 2
 }
+$driveLabel = "Backup $Year-12-31"
+if ($machineLabel) { $driveLabel = "$machineLabel backup $Year-12-31" }
+# A certificate is only for a copy whose images were all read back and matched.
+if ($md5Good -gt 0 -and $md5NoMatch -eq 0) {
+    $driveName = [string]($usbDrives | Where-Object { $_.Letter -eq $DriveLetter } | Select-Object -First 1).Name
+    $driveText = (@($driveName, (Format-DriveSize $drive.TotalSize), $drive.DriveFormat) | Where-Object { $_ }) -join ', '
+    Write-Certificate $driveText (($rows | Where-Object { $_.SizeCheck -eq 'OK' } | Measure-Object Bytes -Sum).Sum)
+    Write-Step ''
+}
 Write-Step "RESULT: GOOD. The $Year year-end copy is on drive ${DriveLetter}:." 'Green'
-Write-Step "Next: eject the drive, unplug it, label it 'Backup $Year-12-31' and store it." 'Green'
+Write-Step "Next: eject the drive, unplug it, label it '$driveLabel' and store it." 'Green'
 if (-not $Yes -and -not (Test-Reminder)) {
     $answer = Read-Host 'Have Windows open this tool every Dec 31 at 9:00 AM? Type Y for yes, or press Enter to skip'
     if ($answer -match '^(y|yes)$') { [void](Register-Reminder) }
