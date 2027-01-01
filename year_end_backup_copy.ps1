@@ -4,7 +4,7 @@ Year-End Backup Copy - copies a backup folder to a USB drive for an offline year
 
 .DESCRIPTION
 Name: year_end_backup_copy.ps1
-Version: 3.26.1
+Version: 3.26.2
 Purpose: Copies the backup image files (StorageCraft or any backup folder) to a USB drive for the
          yearly offline copy, then checks every file. Never deletes anything.
 Author: Dwain Henderson Jr. | Superior Networks LLC
@@ -21,6 +21,7 @@ What This Script Does:
   - Copies with robocopy (unbuffered, one file at a time) into <USB>:\YearEnd-Backup-<year>\ (safe to run again, it resumes)
   - Shows progress every 60 seconds: file in work, amount done, speed, files left, time left
   - Checks every file arrived with the same size, then checks each MD5 the backup software saved
+  - Signs out of the network share (ShareUser) as soon as the source is no longer needed
   - Writes a file list, a README and a log on the USB drive
   - Can add a Windows task that opens this tool every Dec 31 at 9:00 AM
 
@@ -53,6 +54,7 @@ Change Log:
 2026-12-27 v3.24.0 - Source and Destination labels; live progress every 60 seconds (speed, files left, time left) for the copy and the MD5 check; optional machine label from the config file (Dwain Henderson Jr)
 2026-12-30 v3.26.0 - Signs in to a network share that does not open, with the user name saved on this machine (Dwain Henderson Jr)
 2026-12-31 v3.26.1 - MD5 check finds the file for each X.md5 (X.spi / X.spf); never says GOOD when it checked 0 files (Dwain Henderson Jr)
+2027-01-01 v3.26.2 - Signs out of the network share when the tool is done with it, also when it stops early (Dwain Henderson Jr)
 #>
 [CmdletBinding()]
 param(
@@ -68,7 +70,7 @@ param(
     [switch]$RemoveYearlyReminder
 )
 
-$ScriptVersion = '3.26.1'
+$ScriptVersion = '3.26.2'
 $TaskName      = 'SN Year-End Backup Copy'
 $ConfigFolder  = 'C:\ITTools\Config'
 $ConfigFile    = Join-Path $ConfigFolder 'year_end_backup_copy.json'
@@ -78,6 +80,8 @@ $SkipFiles     = @('*.tmp')
 $SpareBytes    = 2GB
 $script:LogFiles = @()
 $script:SourceToSave = ''
+$script:SignedInToShare = $false
+$script:ShareClosed = $false
 
 function Write-Step {
     param([string]$Text, [string]$Color = 'Gray')
@@ -182,6 +186,7 @@ function Wait-ForEnter {
 
 function Stop-Tool {
     param([string]$Text, [int]$Code = 1)
+    Disconnect-Share
     Write-Step ''
     Write-Step "STOPPED: $Text" 'Red'
     Write-Step 'Nothing was deleted. Send a picture of this window to Superior Networks.' 'Yellow'
@@ -286,7 +291,22 @@ function Connect-Share {
     if (-not $user) { return }
     Write-Step "Signing in to $share as $user. Type the password when asked; nothing shows while you type."
     & net.exe use $share "/user:$user" * /persistent:no
-    if ($LASTEXITCODE -ne 0) { Write-Step "The sign-in to $share did not work." 'Yellow' }
+    if ($LASTEXITCODE -ne 0) { Write-Step "The sign-in to $share did not work." 'Yellow' } else { $script:SignedInToShare = $true }
+}
+
+# Ends the share sign-in when the source is no longer needed, so the backup folder does not stay open to this
+# Windows user. Also ends one left open earlier, when this machine has a saved ShareUser. Mapped drives stay.
+function Disconnect-Share {
+    if ($script:ShareClosed) { return }
+    $script:ShareClosed = $true
+    if ($Source -notmatch '^(\\\\[^\\]+\\[^\\]+)') { return }
+    $share = $Matches[1]
+    if (-not $script:SignedInToShare -and -not (Get-SavedValue 'ShareUser')) { return }
+    # The SYSTEM account can share its sign-in with Windows services such as the backup software. Leave that alone.
+    if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { return }
+    & net.exe use $share /delete /y 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { Write-Step "Signed out of $share." }
+    else { Write-Step "No share sign-in was ended for $share (net use code $LASTEXITCODE). To check, run: net use" 'Yellow' }
 }
 
 function Register-Reminder {
@@ -407,7 +427,7 @@ Write-Step ("Still to copy: {0}. Free on the destination: {1}." -f (Format-Size 
 if (($needBytes + $SpareBytes) -gt $drive.AvailableFreeSpace) {
     Stop-Tool ("The USB drive is too small. It needs {0} free and has {1}. Use a bigger or empty drive." -f (Format-Size ($needBytes + $SpareBytes)), (Format-Size $drive.AvailableFreeSpace))
 }
-if ($CheckOnly) { Write-Step 'Check only: everything looks ready. Nothing was copied.' 'Green'; exit 0 }
+if ($CheckOnly) { Disconnect-Share; Write-Step 'Check only: everything looks ready. Nothing was copied.' 'Green'; exit 0 }
 
 if (-not $Yes) {
     $answer = Read-Host "Start the copy from the source to ${DriveLetter}: now? Type Y and press Enter"
@@ -462,7 +482,7 @@ try {
         }
     }
 } finally {
-    if (-not $robo.HasExited) { try { $robo.Kill() } catch { } }
+    if (-not $robo.HasExited) { try { $robo.Kill() } catch { }; Disconnect-Share }
 }
 $robo.WaitForExit()
 $roboCode = $robo.ExitCode
@@ -488,6 +508,7 @@ foreach ($file in (Get-SourceFiles -Root $Source)) {
 if ($missing -gt 0) { $failed = $true }
 $sizeGood = @($rows | Where-Object { $_.SizeCheck -eq 'OK' }).Count
 Write-Step ("Size check: {0} of {1} files match." -f $sizeGood, $rows.Count)
+Disconnect-Share   # everything after this reads only the USB drive
 
 # 6. Check MD5 against the .md5 files the backup software saved
 $md5Bad = 0; $md5Good = 0; $md5Found = 0; $md5NoMatch = 0; $md5NotRun = $false
