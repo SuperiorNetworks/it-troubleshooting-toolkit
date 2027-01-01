@@ -1076,6 +1076,7 @@ For support, feature requests, or bug reports:
 
 ### Unreleased
 - Year-End Backup Copy shows a short certificate at the end of a good run, just above the RESULT line: drive record (label, drive, folder, files, newest file) and what was checked (MD5, sizes, date finished). It uses only what the run already worked out. It is not shown when the MD5 check was skipped, failed, or had a `.md5` file with no matching file. It also lands in `copy-log.txt` on the USB drive.
+- Year-End Backup Copy puts the restore programs on the USB drive, in `Recovery-Tools`, while the backups copy. It does this when the drive does not have them yet and the machine has a `ToolsUrl` in `C:\ITTools\Config\year_end_backup_copy.json` (a private web folder with the three Arcserve files; never shown, logged or stored in the toolkit). The Microsoft ADK and WinPE files come from Microsoft. Each Arcserve file is checked by SHA-256 and each Microsoft installer by signature. About 6 GB is added to the space check. A failed download does not fail the backup; running the tool again finishes it. Machines with no `ToolsUrl` work as before.
 
 ### Version 3.26.2 (2027-01-01) - YEAR-END COPY SHARE SIGN-OUT
 - Year-End Backup Copy signs out of the network share as soon as it is done reading the source: after the size check, after `-CheckOnly`, and when it stops early. It also ends a sign-in left open earlier when the machine has a saved `ShareUser`. Mapped drives are left alone, and nothing is ended when it runs as SYSTEM.
