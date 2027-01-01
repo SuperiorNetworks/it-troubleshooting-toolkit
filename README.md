@@ -2,7 +2,7 @@
 
 ![Superior Networks Logo](logo.png)
 
-**Version:** 3.26.1
+**Version:** 3.26.2
 **Copyright:** 2025-2026  
 **Developed by:** Superior Networks LLC
 
@@ -108,7 +108,7 @@ The toolkit creates a launcher at: `C:\ITTools\Scripts\launcher.bat`
 
 ```
 SUPERIOR NETWORKS LLC
-IT Troubleshooting Toolkit - v3.26.1
+IT Troubleshooting Toolkit - v3.26.2
 
 Toolkit Management:
   1. Download and Install Latest Version
@@ -145,7 +145,7 @@ The **macOS Troubleshooter Terminal** provides a signed-in-user workflow for mac
 
 ```
 SUPERIOR NETWORKS LLC
-macOS Troubleshooter Terminal - Toolkit v3.26.1
+macOS Troubleshooter Terminal - Toolkit v3.26.2
 
 START HERE
   Choose a task below. Every repair explains its impact before it makes a change.
@@ -163,7 +163,7 @@ SUPPORT
          Workflow, safeguards, log locations, and operating limits.
   [ Q ]  Quit
 
-Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.26.1
+Footer: Help Guide: Select [ H ] in this terminal | Superior Networks macOS Toolkit v3.26.2
 ```
 
 ### Help Guide (Option H)
@@ -212,7 +212,7 @@ The **ConnectWise RMM Troubleshooter** submenu (option #4) provides automated re
 
 ```
 SUPERIOR NETWORKS LLC
-ConnectWise RMM Troubleshooter - Toolkit v3.26.1
+ConnectWise RMM Troubleshooter - Toolkit v3.26.2
 
 Step 1 - ScreenConnect Cleanup:
   1. Repair ScreenConnect (Uninstall/Cleanup)
@@ -305,7 +305,7 @@ The **HP M404dn Printer Troubleshooter** submenu (option #6) provides a guided w
 
 ```
 SUPERIOR NETWORKS LLC
-HP M404dn Printer Troubleshooter - Toolkit v3.26.1
+HP M404dn Printer Troubleshooter - Toolkit v3.26.2
 
   1. Connectivity Test (network / USB diagnostics)
   2. Spooler Repair (stuck jobs / hung spooler)
@@ -356,7 +356,7 @@ The **StorageCraft Troubleshooter** submenu (option #3) provides comprehensive b
 
 ```
 SUPERIOR NETWORKS LLC
-StorageCraft Troubleshooter - Toolkit v3.26.1
+StorageCraft Troubleshooter - Toolkit v3.26.2
 
 Manual Tools:
   1. Upload Single File (PowerShell FTP)
@@ -1073,6 +1073,9 @@ For support, feature requests, or bug reports:
 ---
 
 ## Change Log
+
+### Version 3.26.2 (2027-01-01) - YEAR-END COPY SHARE SIGN-OUT
+- Year-End Backup Copy signs out of the network share as soon as it is done reading the source: after the size check, after `-CheckOnly`, and when it stops early. It also ends a sign-in left open earlier when the machine has a saved `ShareUser`. Mapped drives are left alone, and nothing is ended when it runs as SYSTEM.
 
 ### Version 3.26.1 (2026-12-31) - YEAR-END COPY MD5 FIX
 - Year-End Backup Copy: the MD5 check looked for `X` beside `X.md5`, but StorageCraft names the files `X.spi` and `X.spf`, so it checked 0 files and still said GOOD. It now finds each file (by the name inside the `.md5`, then `X`, then `X.*`). If the check reads 0 files the result is NOT VERIFIED (exit code 2), never GOOD. Use `-SkipHash` for a folder with no `.md5` files.
